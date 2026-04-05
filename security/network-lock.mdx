@@ -1,0 +1,165 @@
+---
+title: "Network Lock"
+description: "Cryptographically protect your tailnet so that only explicitly signed nodes can join, even if the control server is compromised."
+keywords: ["network lock", "tailnet lock", "TKA", "tailnet key authority", "signing", "key management", "security"]
+---
+
+Network Lock (also called Tailnet Lock or Tailnet Key Authority / TKA) adds a cryptographic layer on top of normal Tailscale authentication. When Network Lock is enabled, every node's public key must be **signed by a trusted signing key** before that node can communicate with the rest of your tailnet.
+
+This means that even if the Tailscale control server were compromised, an attacker could not add unauthorized nodes to your tailnet — they would not have access to your signing keys.
+
+<Note>
+  Network Lock is an advanced feature intended for organizations with strict security requirements. It requires careful key management. Read the recovery considerations before enabling it.
+</Note>
+
+## How it works
+
+<Steps>
+  <Step title="You initialize Network Lock with trusted signing keys">
+    You choose which nodes hold trusted signing keys. These are the nodes authorized to approve other nodes joining the tailnet.
+  </Step>
+  <Step title="New nodes must be signed before they can connect">
+    When a new node attempts to join the tailnet, its node key must carry a valid signature from one of the trusted signing keys. Unsigned nodes are locked out and cannot communicate with other nodes.
+  </Step>
+  <Step title="The audit log records all changes">
+    Every addition, removal, or rotation of signing keys is recorded in an append-only audit log stored on the nodes themselves.
+  </Step>
+</Steps>
+
+## Enabling Network Lock
+
+Before enabling Network Lock, run `tailscale lock` on each node you want to designate as a signing node to retrieve its tailnet lock public key. You will need at least one trusted key — typically the key of the node you are running the `init` command on.
+
+<Warning>
+  The node you run `tailscale lock init` on **must** be included as one of the trusted signing keys. If you omit it, initialization will fail.
+</Warning>
+
+```bash
+# View this node's tailnet lock public key
+tailscale lock status
+
+# Initialize Network Lock, trusting this node's key
+# Replace <tlpub:...> with the key shown by `tailscale lock status`
+tailscale lock init --gen-disablements 1 --gen-disablement-for-support --confirm <tlpub:...>
+```
+
+The `--gen-disablements` flag controls how many **disablement secrets** are generated. You need at least one. These secrets are the only way to disable Network Lock later — save them securely. They will not be shown again.
+
+<Warning>
+  Store your disablement secrets offline in a secure location (for example, a password manager or printed and stored physically). If you lose all disablement secrets, you cannot disable Network Lock without Tailscale support assistance.
+</Warning>
+
+## Key management commands
+
+### Check status
+
+```bash
+tailscale lock status
+```
+
+Shows whether Network Lock is enabled, lists all trusted signing keys, and indicates whether the current node's key is signed. If a node is locked out, the output shows the command to sign it.
+
+Use `--json 1` for machine-readable output:
+
+```bash
+tailscale lock status --json 1
+```
+
+### Add a trusted signing key
+
+```bash
+tailscale lock add <tlpub:...>
+```
+
+Adds one or more new trusted signing keys to the tailnet. Run `tailscale lock status` on the node you want to trust to get its public key.
+
+### Remove a trusted signing key
+
+```bash
+tailscale lock remove <tlpub:...>
+```
+
+Removes a trusted signing key. By default, Tailscale automatically re-signs any nodes whose signatures depended on the removed key (using `--re-sign=true`).
+
+<Warning>
+  You cannot remove the last trusted signing key. Add a replacement key before removing the old one, or use `tailscale lock disable` to turn off Network Lock entirely.
+</Warning>
+
+To remove a key without re-signing affected nodes (which will lock those nodes out):
+
+```bash
+tailscale lock remove --re-sign=false <tlpub:...>
+```
+
+### Sign a node
+
+```bash
+tailscale lock sign <node-key>
+```
+
+Signs a node's public key and transmits the signature to the control server. Run this from a node that holds a trusted signing key. The node key to sign is shown in `tailscale lock status` on the locked-out node.
+
+You can also sign a pre-authentication key so that nodes authenticating with that key are automatically approved:
+
+```bash
+tailscale lock sign tskey-auth-<...>
+```
+
+### Disable Network Lock
+
+```bash
+tailscale lock disable disablement-secret:<hex>
+```
+
+Disables Network Lock for the entire tailnet using one of the disablement secrets generated during `init`. After disabling, all nodes can communicate again without signed keys.
+
+<Note>
+  Once a disablement secret is used, it is distributed to all nodes and should be considered public. It cannot be reused.
+</Note>
+
+### Revoke compromised keys
+
+```bash
+tailscale lock revoke-keys
+```
+
+Revokes node keys that were signed by a compromised signing key, removing those nodes from the tailnet. Use this after removing a compromised signing key.
+
+### View the audit log
+
+```bash
+tailscale lock log
+```
+
+Lists changes applied to Network Lock, including key additions, removals, and updates. Use `--limit N` to control how many entries are shown (default: 50).
+
+```bash
+tailscale lock log --limit 100
+tailscale lock log --json 1
+```
+
+## Recovery considerations
+
+<Warning>
+  Losing all trusted signing keys and all disablement secrets puts your tailnet in an unrecoverable state. You will not be able to add new nodes or disable Network Lock without Tailscale support, and only if you generated a support disablement secret during `init`.
+</Warning>
+
+Keep the following in mind:
+
+- **Generate a support disablement secret** during `init` by passing `--gen-disablement-for-support`. This gives Tailscale support a recovery path.
+- **Distribute signing keys across multiple trusted devices**, so a single device failure does not block all node approvals.
+- **Store disablement secrets offline** in a location separate from your signing devices.
+- **Rotate keys proactively** if a signing device is lost, stolen, or decommissioned.
+
+## Reference
+
+| Command | Description |
+|---|---|
+| `tailscale lock init` | Initialize Network Lock with trusted signing keys |
+| `tailscale lock status` | Show current Network Lock state and trusted keys |
+| `tailscale lock add <key>` | Add a trusted signing key |
+| `tailscale lock remove <key>` | Remove a trusted signing key |
+| `tailscale lock sign <node-key>` | Sign a node key or pre-auth key |
+| `tailscale lock disable <secret>` | Disable Network Lock using a disablement secret |
+| `tailscale lock revoke-keys` | Revoke keys signed by a compromised signing key |
+| `tailscale lock log` | View the TKA audit log |

@@ -1,0 +1,229 @@
+---
+title: "Kubernetes"
+description: "Deploy Tailscale on Kubernetes using the Operator or as a sidecar container."
+keywords: ["kubernetes", "operator", "helm", "sidecar", "ingress", "connector", "proxyclass", "k8s"]
+---
+
+Tailscale supports two deployment models on Kubernetes:
+
+<CardGroup cols={2}>
+  <Card title="Kubernetes Operator" icon="gear" href="#kubernetes-operator">
+    Recommended. Installs a cluster-wide operator that manages Tailscale nodes declaratively using Kubernetes custom resources.
+  </Card>
+  <Card title="Sidecar container" icon="box" href="#sidecar-container">
+    Run a Tailscale container alongside your application pod to connect a single workload to your tailnet.
+  </Card>
+</CardGroup>
+
+## Kubernetes Operator
+
+The Tailscale Kubernetes Operator manages Tailscale nodes inside your cluster. Once installed, you expose Kubernetes Services and Ingresses to your tailnet by adding annotations or creating custom resources — no manual `tailscale up` required.
+
+### Install with Helm
+
+<Steps>
+  <Step title="Add the Helm repository">
+    ```bash
+    helm repo add tailscale https://pkgs.tailscale.com/helmcharts
+    helm repo update
+    ```
+  </Step>
+  <Step title="Create an OAuth client">
+    Create an OAuth client in the [Tailscale admin console](https://login.tailscale.com/admin/settings/oauth) with the `devices` write scope. Note the client ID and secret.
+  </Step>
+  <Step title="Install the operator">
+    ```bash
+    helm upgrade --install tailscale-operator tailscale/tailscale-operator \
+      --namespace tailscale \
+      --create-namespace \
+      --set operatorConfig.hostname=tailscale-operator \
+      --set oauth.clientId=<CLIENT_ID> \
+      --set oauth.clientSecret=<CLIENT_SECRET> \
+      --wait
+    ```
+  </Step>
+</Steps>
+
+### Expose a Service to your tailnet
+
+To make a Kubernetes Service accessible from your tailnet, change its type to `LoadBalancer` and set the `loadBalancerClass` to `tailscale`:
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-app
+  namespace: default
+spec:
+  selector:
+    app: my-app
+  ports:
+    - port: 80
+      targetPort: 8080
+  type: LoadBalancer
+  loadBalancerClass: tailscale
+```
+
+The operator provisions a Tailscale node for the Service. Once ready, the Service is reachable from any device on your tailnet using MagicDNS (e.g. `my-app.your-tailnet.ts.net`).
+
+### Ingress controller
+
+Use Tailscale as an ingress controller to route HTTPS traffic from your tailnet to in-cluster Services:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: my-app-ingress
+  namespace: default
+spec:
+  ingressClassName: tailscale
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: my-app
+                port:
+                  number: 80
+  tls:
+    - hosts:
+        - my-app
+```
+
+Tailscale automatically provisions a TLS certificate via Let's Encrypt for the endpoint.
+
+### Connector custom resource
+
+A `Connector` deploys a dedicated Tailscale node that acts as a subnet router and/or exit node. It is a cluster-scoped resource managed entirely through Kubernetes:
+
+```yaml
+apiVersion: tailscale.com/v1alpha1
+kind: Connector
+metadata:
+  name: cluster-subnet-router
+spec:
+  hostname: cluster-router
+  subnetRouter:
+    advertiseRoutes:
+      - "10.96.0.0/12"   # Kubernetes Service CIDR
+      - "10.244.0.0/16"  # Pod CIDR
+  tags:
+    - tag:k8s
+```
+
+To also act as an exit node, add `exitNode: true` to the spec:
+
+```yaml
+spec:
+  hostname: cluster-exit-node
+  exitNode: true
+  tags:
+    - tag:k8s
+```
+
+### ProxyClass custom resource
+
+`ProxyClass` lets you customize the StatefulSets the operator creates for proxy nodes — for example, to set resource requests, node selectors, or tolerations:
+
+```yaml
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyClass
+metadata:
+  name: production-proxies
+spec:
+  statefulSet:
+    pod:
+      nodeSelector:
+        kubernetes.io/os: linux
+      tolerations:
+        - key: "tailscale"
+          operator: "Exists"
+          effect: "NoSchedule"
+      tailscaleContainer:
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+          limits:
+            memory: "256Mi"
+```
+
+Apply a `ProxyClass` to a Service or Ingress with the `tailscale.com/proxy-class` label:
+
+```yaml
+metadata:
+  labels:
+    tailscale.com/proxy-class: production-proxies
+```
+
+Apply it to a `Connector` via `spec.proxyClass`:
+
+```yaml
+spec:
+  proxyClass: production-proxies
+```
+
+---
+
+## Sidecar container
+
+For workloads where you want fine-grained control over a single pod's tailnet connectivity, run Tailscale as a sidecar container.
+
+### Basic sidecar pod
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: my-app
+spec:
+  serviceAccountName: tailscale-sa
+  containers:
+    - name: app
+      image: nginx:alpine
+    - name: tailscale
+      image: ghcr.io/tailscale/tailscale:latest
+      imagePullPolicy: Always
+      env:
+        - name: TS_KUBE_SECRET
+          value: "my-app-tailscale-state"
+        - name: TS_USERSPACE
+          value: "false"
+        - name: TS_AUTHKEY
+          valueFrom:
+            secretKeyRef:
+              name: tailscale-auth
+              key: TS_AUTHKEY
+              optional: true
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: POD_UID
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.uid
+      securityContext:
+        privileged: true
+```
+
+### Subnet router sidecar
+
+To advertise routes from the pod, set `TS_ROUTES`:
+
+```yaml
+env:
+  - name: TS_ROUTES
+    value: "10.96.0.0/12"
+```
+
+<Note>
+The sidecar approach requires you to manage RBAC (ServiceAccount, Role, RoleBinding) so the container can store its state in a Kubernetes Secret. The Kubernetes Operator handles this automatically.
+</Note>
+
+<Warning>
+`securityContext.privileged: true` is required when `TS_USERSPACE=false`. If your cluster policy does not allow privileged containers, use `TS_USERSPACE=true` instead, which runs in userspace networking mode.
+</Warning>

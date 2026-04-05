@@ -1,0 +1,95 @@
+---
+title: "Introduction"
+description: "What is Tailscale and how does it work"
+---
+
+Tailscale is a VPN service built on [WireGuard](https://www.wireguard.com/) that connects your devices into a secure, private mesh network called a **tailnet**. Unlike traditional VPNs, Tailscale establishes direct peer-to-peer connections between devices wherever possible — no traffic hairpinning through a central gateway.
+
+## How it works
+
+Each device running Tailscale gets a stable private IP address in the `100.64.0.0/10` range (Carrier-Grade NAT space). These addresses are persistent — they don't change when you move between networks.
+
+When two devices need to communicate, Tailscale tries to establish a direct WireGuard tunnel using a process called **Disco** (direct connection discovery). If a direct path isn't possible due to NAT or firewall restrictions, traffic is relayed through Tailscale's global network of **DERP** (Designated Encrypted Relay for Packets) servers. DERP relays are end-to-end encrypted; relay servers cannot read your traffic.
+
+```mermaid
+flowchart LR
+    A[Device A] -- "Direct WireGuard tunnel\n(where possible)" --> B[Device B]
+    A -- "DERP relay\n(NAT traversal fallback)" --> R[DERP server]
+    R --> B
+```
+
+The **coordination server** (`controlplane.tailscale.com`) handles key exchange and network configuration. It distributes public keys and network policy to each node but never sees your traffic.
+
+## Key concepts
+
+<AccordionGroup>
+  <Accordion title="Tailnet">
+    A tailnet is the private network formed by all devices associated with your Tailscale account (or organization). Every device in a tailnet can reach every other device by default, subject to any ACL rules you define.
+  </Accordion>
+  <Accordion title="Nodes">
+    A node is any device that has Tailscale installed and is authenticated to your tailnet. Each node receives a stable Tailscale IP address and a MagicDNS hostname.
+  </Accordion>
+  <Accordion title="MagicDNS">
+    MagicDNS automatically assigns DNS names to every node in your tailnet. Instead of remembering `100.64.x.x` addresses, you can reach devices by name — for example, `laptop.your-tailnet.ts.net`. MagicDNS names resolve only within the tailnet.
+  </Accordion>
+  <Accordion title="DERP (relay servers)">
+    DERP (Designated Encrypted Relay for Packets) servers relay encrypted WireGuard traffic when a direct connection cannot be established. Tailscale operates DERP servers in multiple regions worldwide. All relayed traffic remains end-to-end encrypted between the two communicating nodes.
+  </Accordion>
+  <Accordion title="WireGuard">
+    WireGuard is the underlying VPN protocol Tailscale uses for all tunnels. It is a modern, high-performance protocol with a minimal attack surface. Tailscale manages WireGuard key generation, distribution, and rotation automatically.
+  </Accordion>
+  <Accordion title="Exit nodes">
+    An exit node is a device in your tailnet that routes all internet traffic on behalf of other devices. This is equivalent to a traditional VPN's gateway, but you choose which node acts as the exit point.
+  </Accordion>
+  <Accordion title="Subnet routers">
+    A subnet router advertises an existing IP subnet (such as `192.168.1.0/24`) into the tailnet. Devices in the tailnet can reach hosts on that subnet without installing Tailscale on each one.
+  </Accordion>
+</AccordionGroup>
+
+## How Tailscale differs from traditional VPNs
+
+| | Traditional VPN | Tailscale |
+|---|---|---|
+| Architecture | Hub-and-spoke, central gateway | Mesh network, peer-to-peer |
+| Traffic path | All traffic through gateway | Direct tunnels, relay only as fallback |
+| Key management | Manual certificate/key management | Automatic, handled by control plane |
+| Client config | Manual configuration files | Authenticate once, no manual config |
+| Access control | Firewall rules on gateway | Centrally managed ACLs per node/user |
+
+## Authentication
+
+Tailscale authenticates users through your existing identity provider — you do not create a separate Tailscale username and password. Supported providers include:
+
+- Google Workspace
+- GitHub
+- Microsoft (Azure AD)
+- Okta
+- Any SAML 2.0 or OIDC provider
+
+Each device authentication is tied to a user identity from your IdP. Devices can also be authenticated with [auth keys](https://tailscale.com/kb/1085/auth-keys/) for headless or automated environments.
+
+## Components
+
+Tailscale consists of two binaries:
+
+- **`tailscaled`** — the daemon that runs in the background, manages WireGuard tunnels, and communicates with the coordination server. It runs as a systemd service on Linux.
+- **`tailscale`** — the CLI tool used to authenticate, configure, and inspect the daemon.
+
+On macOS, Windows, iOS, and Android, Tailscale ships as a GUI application that embeds both components.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Connect your first two devices in minutes.
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Installation instructions for every platform.
+  </Card>
+  <Card title="CLI reference" icon="terminal" href="/cli/overview">
+    Full reference for the tailscale CLI.
+  </Card>
+  <Card title="Features" icon="star" href="/features/magicdns">
+    Explore MagicDNS, SSH, exit nodes, and more.
+  </Card>
+</CardGroup>

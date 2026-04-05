@@ -1,0 +1,173 @@
+---
+title: "Taildrive"
+description: "Share directories with other nodes on your tailnet over WebDAV, with permissions controlled by your Tailscale ACL policy."
+keywords: ["taildrive", "file sharing", "webdav", "drive", "share", "directory"]
+---
+
+<Warning>
+Taildrive is currently in **alpha**. The API and behavior may change in future releases.
+</Warning>
+
+Taildrive lets you share directories from one node and access them from other nodes on your tailnet, all over an encrypted Tailscale connection. Shares are served over WebDAV and are accessible using any WebDAV-compatible client.
+
+Access to shares is controlled by Tailscale ACLs — no separate credentials or SMB/NFS server configuration required.
+
+## Prerequisites
+
+Taildrive uses ACL node attributes to grant sharing and access permissions:
+
+- **`drive:share`** — allows a node to create and publish shares
+- **`drive:access`** — allows a node to access shares from other nodes
+
+Add these attributes to your ACL policy before using Taildrive. For example, to enable both sharing and access for all tailnet members:
+
+```json
+"nodeAttrs": [
+  {
+    "target": ["autogroup:member"],
+    "attr": [
+      "drive:share",
+      "drive:access"
+    ]
+  }
+]
+```
+
+## Share a directory
+
+```bash
+tailscale drive share <name> <path>
+```
+
+The `<name>` is a short identifier for the share. Names are forced to lowercase and may only contain the characters `a-z`, underscore `_`, parentheses `()`, or spaces. The `<path>` is the local directory you want to share.
+
+**Example:**
+
+```bash
+tailscale drive share docs /Users/alice/Documents
+# Output: Sharing "/Users/alice/Documents" as "docs"
+```
+
+<Note>
+Share names are forced to lowercase. `Docs` and `docs` refer to the same share.
+</Note>
+
+## List current shares
+
+```bash
+tailscale drive list
+```
+
+Output includes the share name, local path, and the user the share runs as:
+
+```
+name    path                      as
+----    ----                      --
+docs    /Users/alice/Documents    alice
+```
+
+## Rename a share
+
+```bash
+tailscale drive rename <oldname> <newname>
+```
+
+**Example:**
+
+```bash
+tailscale drive rename docs documents
+# Output: Renamed share "docs" to "documents"
+```
+
+## Remove a share
+
+```bash
+tailscale drive unshare <name>
+```
+
+**Example:**
+
+```bash
+tailscale drive unshare documents
+# Output: No longer sharing "documents"
+```
+
+## Access shares from other nodes
+
+Shares are served over WebDAV at `http://100.100.100.100:8080`. The path structure is:
+
+```
+http://100.100.100.100:8080/<tailnet>/<machine>/<share-name>
+```
+
+For example, if the tailnet is `mydomain.com` and the machine is `alices-laptop`, the `docs` share is at:
+
+```
+http://100.100.100.100:8080/mydomain.com/alices-laptop/docs
+```
+
+Mount or browse this URL using any WebDAV-compatible client (Finder on macOS, File Explorer on Windows, `davfs2` on Linux, or tools like Cyberduck).
+
+## ACL-based permissions
+
+Fine-grained access to individual shares is configured via ACL `grants`. For example, to give the group `home` read-only access to the `docs` share on `alices-laptop`:
+
+```json
+"grants": [
+  {
+    "src": ["group:home"],
+    "dst": ["alices-laptop"],
+    "app": {
+      "tailscale.com/cap/drive": [{
+        "shares": ["docs"],
+        "access": "ro"
+      }]
+    }
+  }
+]
+```
+
+To grant all tailnet members full read-write access to their own shares:
+
+```json
+"grants": [
+  {
+    "src": ["autogroup:member"],
+    "dst": ["autogroup:self"],
+    "app": {
+      "tailscale.com/cap/drive": [{
+        "shares": ["*"],
+        "access": "rw"
+      }]
+    }
+  }
+]
+```
+
+Access values:
+
+| Value | Description |
+|---|---|
+| `ro` | Read-only — browse and download files |
+| `rw` | Read-write — browse, download, upload, and delete files |
+
+## File ownership
+
+When another user accesses a share, they connect as your local machine user. Files they create are owned by your user account on the sharing machine. The sharing node's operating system enforces file permissions as if the local user were accessing the files directly.
+
+## Share a directory as a different user
+
+On systems that support `sudo`, you can share a directory owned by another user by running `tailscale drive share` as that user:
+
+```bash
+sudo -u theuser tailscale drive share docs /Users/theuser/Documents
+```
+
+## Command reference
+
+| Command | Description |
+|---|---|
+| `tailscale drive share <name> <path>` | Create or update a share |
+| `tailscale drive list` | List all current shares |
+| `tailscale drive rename <old> <new>` | Rename an existing share |
+| `tailscale drive unshare <name>` | Remove a share |

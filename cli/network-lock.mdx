@@ -1,0 +1,307 @@
+---
+title: "tailscale lock"
+description: "Manage tailnet lock signing keys and node authorization with the tailscale lock command"
+---
+
+## tailscale lock
+
+Manage tailnet lock for your Tailscale network.
+
+```bash
+tailscale lock <subcommand> [arguments...]
+```
+
+Tailnet lock is a security feature that requires nodes to be cryptographically signed by a trusted key before they can join or communicate on the tailnet. Running `tailscale lock` with no subcommand is equivalent to `tailscale lock status`.
+
+### Subcommands
+
+| Subcommand | Description |
+|---|---|
+| `init` | Initialize tailnet lock |
+| `status` | Output the state of tailnet lock |
+| `add` | Add one or more trusted signing keys |
+| `remove` | Remove one or more trusted signing keys |
+| `sign` | Sign a node or pre-approved auth key |
+| `disable` | Consume a disablement secret to shut down tailnet lock |
+| `local-disable` | Disable tailnet lock for this node only |
+| `revoke-keys` | Revoke compromised tailnet-lock keys |
+| `log` | List changes applied to tailnet lock |
+| `disablement-kdf` | Compute a disablement value from a secret (advanced) |
+
+---
+
+## tailscale lock init
+
+Initialize tailnet lock for the entire tailnet.
+
+```bash
+tailscale lock init [--gen-disablement-for-support] --gen-disablements N <trusted-key>...
+```
+
+Specifies the initial set of trusted signing keys. Nodes can only join the tailnet after being signed by one of these keys.
+
+You can find the tailnet lock key for a node by running `tailscale lock` on that node.
+
+<Warning>
+The current node's tailnet lock key **must** be included in the list of trusted keys during initialization. Omitting it will return an error.
+</Warning>
+
+<Warning>
+Disablement secrets are shown only once at initialization. Store them securely — they are required to disable tailnet lock if needed.
+</Warning>
+
+### Flags
+
+<ParamField path="--gen-disablements" type="integer" default="1">
+  Number of disablement secrets to generate. At least one is required.
+</ParamField>
+
+<ParamField path="--gen-disablement-for-support" type="boolean" default="false">
+  Generate and transmit an additional disablement secret to Tailscale support. Recommended so that support can help recover from a lockout.
+</ParamField>
+
+<ParamField path="--confirm" type="boolean" default="false">
+  Skip the confirmation prompt and proceed with initialization. Without this flag, the command prints the proposed configuration and the command to re-run with `--confirm`.
+</ParamField>
+
+### Example
+
+```bash
+# Initialize with the current node's key and one trusted peer
+tailscale lock init \
+  --gen-disablements 2 \
+  --gen-disablement-for-support \
+  --confirm \
+  tlpub:abc123... \
+  tlpub:def456...
+```
+
+---
+
+## tailscale lock status
+
+Output the current state of tailnet lock.
+
+```bash
+tailscale lock status [--json]
+```
+
+Shows whether tailnet lock is enabled, the current node's tailnet lock key, trusted signing keys, and any nodes that are currently locked out.
+
+### Flags
+
+<ParamField path="--json" type="string">
+  Output in JSON format. Specify `--json=1` for schema version 1.
+</ParamField>
+
+### Example
+
+```bash
+tailscale lock status
+```
+
+---
+
+## tailscale lock add
+
+Add one or more trusted signing keys to tailnet lock.
+
+```bash
+tailscale lock add <public-key>...
+```
+
+Keys should be provided in the `tlpub:<hex>` format as shown by `tailscale lock status`. Optionally append `?<votes>` to set a vote weight other than 1.
+
+### Example
+
+```bash
+tailscale lock add tlpub:abc123...
+```
+
+---
+
+## tailscale lock remove
+
+Remove one or more trusted signing keys from tailnet lock.
+
+```bash
+tailscale lock remove [--re-sign=false] <public-key>...
+```
+
+By default, any node signatures that would be invalidated by the removal are automatically re-signed using the current node's key. Use `--re-sign=false` to skip re-signing, which will lock out any nodes signed by the removed key(s).
+
+<Warning>
+You cannot remove the last trusted signing key. Use `tailscale lock disable` to disable tailnet lock entirely, or add another signing key first.
+</Warning>
+
+<Warning>
+You cannot remove your own key while re-signing is enabled. Either run the command on a different node or use `--re-sign=false`.
+</Warning>
+
+### Flags
+
+<ParamField path="--re-sign" type="boolean" default="true">
+  Re-sign node signatures that would be invalidated by the removal of the specified key(s). Set to `false` to skip re-signing (nodes signed by the removed key will be locked out).
+</ParamField>
+
+### Example
+
+```bash
+# Remove a key, automatically re-signing affected nodes
+tailscale lock remove tlpub:abc123...
+
+# Remove a key without re-signing (affected nodes will be locked out)
+tailscale lock remove --re-sign=false tlpub:abc123...
+```
+
+---
+
+## tailscale lock sign
+
+Sign a node key or a pre-approved auth key.
+
+```bash
+tailscale lock sign <node-key> [<rotation-key>]
+tailscale lock sign <auth-key>
+```
+
+Two modes:
+- **Node signing**: signs a node key and transmits the signature to the coordination server, allowing the node to join the tailnet.
+- **Auth key signing**: signs a pre-approved auth key and prints it in a form that new nodes can use to join automatically under tailnet lock.
+
+Key arguments that begin with `file:` are read from the file at the specified path.
+
+### Example
+
+```bash
+# Sign a locked-out node (get the node-key from `tailscale lock status` on that node)
+tailscale lock sign nodekey:abc123...
+
+# Sign a node key with a rotation key
+tailscale lock sign nodekey:abc123... tlpub:def456...
+
+# Sign a pre-auth key for use under tailnet lock
+tailscale lock sign tskey-auth-...
+```
+
+---
+
+## tailscale lock disable
+
+Consume a disablement secret to shut down tailnet lock for the entire tailnet.
+
+```bash
+tailscale lock disable <disablement-secret>
+```
+
+The disablement secret is one of the secrets generated during `tailscale lock init`. Once used, the secret has been distributed to all nodes and should be considered public.
+
+If tailnet lock is re-enabled later, new disablement secrets are generated.
+
+### Example
+
+```bash
+tailscale lock disable disablement-secret:AABBCCDD...
+```
+
+---
+
+## tailscale lock local-disable
+
+Disable tailnet lock for the current node only.
+
+```bash
+tailscale lock local-disable
+```
+
+This does not re-enable the node's ability to initiate connections in a tailnet with tailnet lock enabled. It only causes the current node to accept traffic from other locked-out nodes.
+
+---
+
+## tailscale lock revoke-keys
+
+Retroactively revoke compromised tailnet lock keys.
+
+```bash
+tailscale lock revoke-keys <tailnet-lock-key>...
+tailscale lock revoke-keys [--cosign] [--finish] <recovery-blob>
+```
+
+Revoked keys cannot be used in the future. Any nodes previously signed by a revoked key lose their authorization and must be re-signed.
+
+Revocation is a multi-step process requiring multiple signing nodes to co-sign the revocation:
+
+<Steps>
+  <Step title="Start revocation">
+    Run `tailscale lock revoke-keys <tlpub-keys>` with the keys to revoke. The command outputs a `--cosign` command to run on another signing node.
+  </Step>
+  <Step title="Co-sign on additional nodes">
+    Run the `--cosign` command on other nodes with trusted signing keys. Use the most recent command output for each subsequent signing node.
+  </Step>
+  <Step title="Finish revocation">
+    Once the number of co-signatures exceeds the number of keys being revoked, run the final command with `--finish` instead of `--cosign`.
+  </Step>
+</Steps>
+
+<Note>
+Use `tailscale lock remove` instead if the key has not been compromised and you simply want to remove it from the trusted set.
+</Note>
+
+### Flags
+
+<ParamField path="--cosign" type="boolean" default="false">
+  Co-sign the recovery using the tailnet lock key on this device and the provided recovery blob.
+</ParamField>
+
+<ParamField path="--finish" type="boolean" default="false">
+  Complete the recovery process by transmitting the final revocation to the coordination server.
+</ParamField>
+
+<ParamField path="--fork-from" type="string">
+  Parent AUM hash to rewrite from (advanced users only).
+</ParamField>
+
+---
+
+## tailscale lock log
+
+List changes applied to tailnet lock.
+
+```bash
+tailscale lock log [--limit N]
+```
+
+### Flags
+
+<ParamField path="--limit" type="integer" default="50">
+  Maximum number of updates to list.
+</ParamField>
+
+<ParamField path="--json" type="string">
+  Output in JSON format. Specify `--json=1` for schema version 1.
+</ParamField>
+
+### Example
+
+```bash
+# Show last 50 changes
+tailscale lock log
+
+# Show last 10 changes
+tailscale lock log --limit 10
+
+# Output as JSON
+tailscale lock log --json=1
+```
+
+---
+
+## tailscale lock disablement-kdf
+
+Compute a disablement value from a hex-encoded disablement secret. For advanced users.
+
+```bash
+tailscale lock disablement-kdf <hex-encoded-disablement-secret>
+```
+
+This derives the disablement value that corresponds to a given disablement secret, without consuming it. The output can be used to verify that a secret is valid before using it to disable tailnet lock.

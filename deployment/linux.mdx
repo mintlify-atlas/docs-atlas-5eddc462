@@ -1,0 +1,115 @@
+---
+title: "Linux"
+description: "Install and run Tailscale on Linux using package repositories or the install script."
+keywords: ["linux", "install", "tailscaled", "systemd", "apt", "dnf", "pacman"]
+---
+
+## Install Tailscale
+
+The quickest way to install Tailscale on Linux is the official install script:
+
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh
+```
+
+The script detects your distribution and configures the appropriate package repository.
+
+### Package repositories
+
+If you prefer to install manually, add the Tailscale repository for your distribution.
+
+<Tabs>
+  <Tab title="Ubuntu / Debian">
+    ```bash
+    curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/$(lsb_release -cs).noarmor.gpg \
+      | sudo tee /usr/share/keyrings/tailscale-archive-keyring.gpg >/dev/null
+    curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/$(lsb_release -cs).tailscale-keyring.list \
+      | sudo tee /etc/apt/sources.list.d/tailscale.list
+    sudo apt-get update
+    sudo apt-get install tailscale
+    ```
+  </Tab>
+  <Tab title="Fedora / RHEL">
+    ```bash
+    sudo dnf config-manager --add-repo https://pkgs.tailscale.com/stable/fedora/tailscale.repo
+    sudo dnf install tailscale
+    ```
+  </Tab>
+  <Tab title="Arch Linux">
+    Tailscale is available in the Arch User Repository (AUR):
+
+    ```bash
+    # Using an AUR helper such as yay
+    yay -S tailscale
+
+    # Or install directly from the community repository
+    sudo pacman -S tailscale
+    ```
+  </Tab>
+</Tabs>
+
+## Start the daemon
+
+Tailscale runs as a background daemon (`tailscaled`) managed by systemd. Enable and start it with:
+
+```bash
+sudo systemctl enable --now tailscaled
+```
+
+The unit file starts `tailscaled` with state stored at `/var/lib/tailscale/tailscaled.state` and a local socket at `/run/tailscale/tailscaled.sock`.
+
+## Connect to your tailnet
+
+Once the daemon is running, authenticate this machine:
+
+```bash
+sudo tailscale up
+```
+
+Your terminal will display a URL. Open it in a browser to complete authentication. After logging in, the node appears in your tailnet.
+
+## Persistent daemon flags
+
+The file `/etc/default/tailscaled` lets you set options that are passed to `tailscaled` on every start without editing the systemd unit directly.
+
+```bash
+# /etc/default/tailscaled
+
+# UDP port for incoming VPN packets. Remote nodes are notified automatically
+# when the port changes, but you may want a fixed port for external firewall rules.
+PORT="41641"
+
+# Extra flags passed to tailscaled.
+FLAGS=""
+```
+
+After editing the file, reload and restart the daemon:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart tailscaled
+```
+
+## Kernel vs. userspace networking
+
+By default, `tailscaled` uses the kernel's TUN interface for best performance. On systems where `/dev/net/tun` is unavailable (such as some containers), it falls back to userspace networking via `--tun=userspace-networking`.
+
+To force userspace networking explicitly, add the flag to `FLAGS` in `/etc/default/tailscaled`:
+
+```bash
+FLAGS="--tun=userspace-networking"
+```
+
+<Note>
+Userspace networking has higher CPU overhead and does not support acting as a subnet router or exit node.
+</Note>
+
+## Non-root operator
+
+By default, only `root` can run `tailscale` commands. To allow a regular user to control Tailscale without `sudo`, set that user as the operator:
+
+```bash
+sudo tailscale set --operator=$USER
+```
+
+After this change, the current user can run `tailscale up`, `tailscale down`, and other commands without elevated privileges.

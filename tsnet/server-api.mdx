@@ -1,0 +1,326 @@
+---
+title: 'Server API reference'
+description: 'Complete reference for the tsnet.Server type — all fields and methods with full signatures.'
+keywords: ['tsnet', 'api', 'reference', 'Server', 'Listen', 'Dial', 'LocalClient']
+---
+
+`tsnet.Server` is the central type in the tsnet package. It represents an embedded Tailscale node running inside your Go process. All exported fields may be set freely until the first method call.
+
+```go
+import "tailscale.com/tsnet"
+
+s := &tsnet.Server{
+    Hostname: "my-service",
+}
+```
+
+## Struct fields
+
+### Identity and networking
+
+<ParamField body="Hostname" type="string">
+  The hostname to present to the Tailscale coordination server. This is the name the node will appear under in the admin console and in MagicDNS. If empty, the name of the running binary is used.
+</ParamField>
+
+<ParamField body="ControlURL" type="string">
+  The URL of the Tailscale coordination server. If empty, falls back to the `TS_CONTROL_URL` environment variable, then to the default Tailscale coordination server (`https://controlplane.tailscale.com`). Only change this if you run your own coordination server.
+</ParamField>
+
+<ParamField body="Port" type="uint16">
+  The UDP port to use for WireGuard and peer-to-peer traffic. If zero (the default), a port is chosen automatically. Leave this at zero unless you have a specific reason to pin the WireGuard port.
+</ParamField>
+
+<ParamField body="AdvertiseTags" type="[]string">
+  ACL tags to advertise for this node, for example `[]string{"tag:server", "tag:ci"}`. Tags must be defined in your tailnet's ACL policy. Advertising a tag here does not guarantee the coordination server will grant it — that is controlled by ACL policy.
+</ParamField>
+
+<ParamField body="Ephemeral" type="bool">
+  When `true`, registers the node as ephemeral. Ephemeral nodes are automatically removed from the tailnet when they disconnect. Useful for short-lived workloads such as CI runners, test environments, and batch jobs. See [ephemeral nodes](https://tailscale.com/s/ephemeral-nodes) for details.
+</ParamField>
+
+### Authentication
+
+<ParamField body="AuthKey" type="string">
+  An auth key used to register the node without interactive login. Takes precedence over the `TS_AUTHKEY` and `TS_AUTH_KEY` environment variables. If the node already has persisted state (i.e., was previously registered), this field is ignored on subsequent starts.
+</ParamField>
+
+<ParamField body="ClientID" type="string">
+  OAuth client ID used to generate short-lived auth keys via OAuth or workload identity federation. Falls back to the `TS_CLIENT_ID` environment variable. Ignored if the node already has persisted state.
+</ParamField>
+
+<ParamField body="ClientSecret" type="string">
+  OAuth client secret paired with `ClientID` to generate auth keys automatically. Falls back to `TS_CLIENT_SECRET`. Ignored if the node already has persisted state.
+</ParamField>
+
+<ParamField body="IDToken" type="string">
+  An ID token from an external identity provider (e.g., GitHub Actions OIDC, Google Cloud). Used with `ClientID` for workload identity federation. Falls back to `TS_ID_TOKEN`. Mutually exclusive with `Audience`; set one or the other.
+</ParamField>
+
+<ParamField body="Audience" type="string">
+  The audience to request when fetching an ID token from a well-known identity provider for workload identity federation. Falls back to `TS_AUDIENCE`. Mutually exclusive with `IDToken`; set one or the other.
+</ParamField>
+
+### State storage
+
+<ParamField body="Dir" type="string">
+  Path to the directory where tsnet stores persistent state (WireGuard keys, peer information, and log configuration). If empty, a directory is chosen automatically under `os.UserConfigDir()`, named after the running binary. When running multiple `tsnet.Server` instances in the same process, set a distinct `Dir` for each one.
+</ParamField>
+
+<ParamField body="Store" type="ipn.StateStore">
+  A custom state store. If nil, tsnet creates a `FileStore` backed by `Dir/tailscaled.state`. Use an in-memory store (`mem.New()`) only for ephemeral nodes; tsnet returns an error if a non-ephemeral node uses a memory store. See `tailscale.com/ipn/store` for available implementations.
+</ParamField>
+
+### Logging
+
+<ParamField body="UserLogf" type="logger.Logf">
+  Logger for user-visible messages from the server itself — authentication URLs, state transitions, and status updates. If nil, `log.Printf` is used. Set to a no-op function to suppress these messages.
+</ParamField>
+
+<ParamField body="Logf" type="logger.Logf">
+  Verbose debug logger for internal backend messages (WireGuard engine, MagicSock, LocalBackend). If nil, these messages are discarded. Useful for diagnosing connectivity problems; very chatty under normal operation.
+
+  ```go
+  srv.Logf = log.New(os.Stderr, "[tsnet] ", log.LstdFlags).Printf
+  ```
+</ParamField>
+
+### Advanced
+
+<ParamField body="RunWebClient" type="bool">
+  When `true`, runs a local web management client for this node on port 5252 of its Tailscale interface.
+</ParamField>
+
+<ParamField body="Tun" type="tun.Device">
+  A custom TUN device for packet I/O. Must be set before calling `Start`. Leave nil to use tsnet's default userspace network stack (netstack / gVisor). Only needed for highly custom integrations.
+</ParamField>
+
+---
+
+## Methods
+
+### Lifecycle
+
+```go
+func (s *Server) Start() error
+```
+
+Connects the server to the tailnet. Calling `Start` is optional — `Listen`, `Dial`, and `LocalClient` all call it implicitly. Returns an error if the server cannot connect. Safe to call multiple times; initialization runs exactly once.
+
+---
+
+```go
+func (s *Server) Up(ctx context.Context) (*ipnstate.Status, error)
+```
+
+Calls `Start` and then waits until the node reaches the `Running` state. Returns the current `ipnstate.Status` (including `TailscaleIPs`) on success. Useful when you need to know the node's IP address before accepting connections.
+
+```go
+status, err := s.Up(ctx)
+if err != nil {
+    log.Fatal(err)
+}
+log.Printf("node IP: %v", status.TailscaleIPs)
+```
+
+---
+
+```go
+func (s *Server) Close() error
+```
+
+Stops the server, closes all listeners, shuts down the WireGuard engine, and flushes logs. Must not be called before or concurrently with `Start`. Subsequent calls return `net.ErrClosed`.
+
+---
+
+### Listening
+
+```go
+func (s *Server) Listen(network, addr string) (net.Listener, error)
+```
+
+Returns a `net.Listener` that accepts connections arriving over the tailnet. `network` is `"tcp"`, `"tcp4"`, or `"tcp6"`. `addr` is `":port"` or `"ip:port"`. Starts the server if not already started.
+
+Listeners that omit an IP address match traffic destined for the node's own Tailscale IPs only. To receive traffic routed via subnet routes, specify a full IP address or use `RegisterFallbackTCPHandler`.
+
+---
+
+```go
+func (s *Server) ListenTLS(network, addr string) (net.Listener, error)
+```
+
+Like `Listen` but wraps the listener in a TLS layer using Tailscale's automatic certificate provisioning. Requires MagicDNS and HTTPS to be enabled in the admin console. `network` must be `"tcp"`.
+
+```go
+ln, err := s.ListenTLS("tcp", ":443")
+```
+
+<Warning>
+  `ListenTLS` calls `Up` internally and will block until the node is running. If you need non-blocking startup, call `Start` or `Up` first.
+</Warning>
+
+---
+
+```go
+func (s *Server) ListenPacket(network, addr string) (net.PacketConn, error)
+```
+
+Returns a `net.PacketConn` for UDP traffic on the tailnet. `network` must be `"udp"`, `"udp4"`, or `"udp6"`. The IP address in `addr` must be specified (not empty).
+
+---
+
+```go
+func (s *Server) ListenFunnel(network, addr string, opts ...FunnelOption) (net.Listener, error)
+```
+
+Opens a TLS listener reachable from the public internet via [Tailscale Funnel](https://tailscale.com/kb/1223/funnel), and by default also from the tailnet. `network` must be `"tcp"`. Supported ports are `:443`, `:8443`, and `:10000`.
+
+```go
+ln, err := s.ListenFunnel("tcp", ":443")
+```
+
+**Options:**
+
+| Option | Description |
+|--------|-------------|
+| `FunnelOnly()` | Restrict connections to internet-only; tailnet peers cannot connect. |
+| `FunnelTLSConfig(conf *tls.Config)` | Provide a custom `*tls.Config` for TLS termination. |
+
+---
+
+```go
+func (s *Server) ListenService(name string, mode ServiceMode) (*ServiceListener, error)
+```
+
+Advertises this node as a host for a named [Tailscale Service](https://tailscale.com/kb/1552/tailscale-services) and returns a `*ServiceListener`. The node must be tagged. `name` must have the form `"svc:my-service"`.
+
+```go
+ln, err := s.ListenService("svc:my-api", tsnet.ServiceModeHTTP{
+    HTTPS: true,
+    Port:  443,
+})
+```
+
+**Service modes:**
+
+<AccordionGroup>
+  <Accordion title="ServiceModeTCP">
+    ```go
+    type ServiceModeTCP struct {
+        Port                 uint16
+        TerminateTLS         bool
+        PROXYProtocolVersion int
+    }
+    ```
+    Raw TCP service. Set `TerminateTLS: true` to have the service terminate TLS before delivering connections to the listener.
+  </Accordion>
+
+  <Accordion title="ServiceModeHTTP">
+    ```go
+    type ServiceModeHTTP struct {
+        Port            uint16
+        HTTPS           bool
+        AcceptAppCaps   map[string][]string
+        PROXYProtocol   int
+    }
+    ```
+    HTTP/HTTPS service. Set `HTTPS: true` to terminate TLS. Use `AcceptAppCaps` to forward [app capabilities](https://tailscale.com/kb/1537/grants-app-capabilities) from the connecting peer to the listener.
+  </Accordion>
+</AccordionGroup>
+
+`ServiceListener` embeds `net.Listener` and adds:
+
+- `FQDN string` — the fully-qualified domain name of the service.
+- `Close() error` — closes the listener and cleans up service advertisement.
+
+---
+
+### Dialing
+
+```go
+func (s *Server) Dial(ctx context.Context, network, address string) (net.Conn, error)
+```
+
+Dials a peer on the tailnet. `network` is `"tcp"` or `"udp"`. `address` is `"hostname:port"` or `"ip:port"`. Starts the server and waits for `Running` state before dialing.
+
+```go
+conn, err := s.Dial(ctx, "tcp", "other-node:8080")
+```
+
+---
+
+```go
+func (s *Server) HTTPClient() *http.Client
+```
+
+Returns an `*http.Client` whose transport dials connections via `s.Dial`. Use this to make outbound HTTP requests to other tailnet nodes.
+
+```go
+cli := s.HTTPClient()
+resp, err := cli.Get("http://other-service/api/data")
+```
+
+---
+
+### Introspection
+
+```go
+func (s *Server) LocalClient() (*local.Client, error)
+```
+
+Returns a `*local.Client` (from `tailscale.com/client/local`) connected to this server's local API over an in-process listener. Use it to query node status, check who is connecting (`WhoIs`), manage serve config, and more. Starts the server if not already started.
+
+```go
+lc, err := s.LocalClient()
+if err != nil {
+    log.Fatal(err)
+}
+who, err := lc.WhoIs(r.Context(), r.RemoteAddr)
+```
+
+---
+
+```go
+func (s *Server) TailscaleIPs() (ip4, ip6 netip.Addr)
+```
+
+Returns the IPv4 and IPv6 Tailscale addresses assigned to this node. Returns invalid `netip.Addr` values if the node has not yet joined a tailnet.
+
+---
+
+```go
+func (s *Server) CertDomains() []string
+```
+
+Returns the DNS names for which the server can provision TLS certificates. Returns nil if the server is not running or if HTTPS is not enabled in the admin console.
+
+---
+
+### Loopback and fallback
+
+```go
+func (s *Server) Loopback() (addr string, proxyCred, localAPICred string, err error)
+```
+
+Starts a loopback listener exposing a SOCKS5 proxy (authenticated as user `"tsnet"` with `proxyCred` as password) and the Local API over HTTP at `/localapi` (requires `Sec-Tailscale: localapi` header and basic auth with `localAPICred`). Useful for integrating with tools that speak SOCKS5 or HTTP-based local API. Prefer `LocalClient` for Go code.
+
+---
+
+```go
+func (s *Server) RegisterFallbackTCPHandler(cb FallbackTCPHandler) func()
+```
+
+Registers a fallback handler for incoming TCP flows that no listener claims. Multiple fallback handlers may be registered; they are called in undefined order. Returns a deregister function.
+
+```go
+type FallbackTCPHandler func(src, dst netip.AddrPort) (handler func(net.Conn), intercept bool)
+```
+
+If `intercept` is `false`, the flow is rejected. If `intercept` is `true` and `handler` is nil, the connection is dropped. If `handler` is non-nil, it takes ownership of the connection.
+
+---
+
+```go
+func (s *Server) LogtailWriter() io.Writer
+```
+
+Returns an `io.Writer` that sends data to Tailscale's internal logging infrastructure (visible only to Tailscale's support team). Always returns a non-nil value.

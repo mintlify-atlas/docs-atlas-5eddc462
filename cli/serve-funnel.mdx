@@ -1,0 +1,194 @@
+---
+title: "tailscale serve / funnel"
+description: "Expose local services to your tailnet or the public internet with tailscale serve and tailscale funnel"
+---
+
+## tailscale serve
+
+Expose a local server or file securely within your tailnet.
+
+```bash
+tailscale serve <target>
+tailscale serve status [--json]
+tailscale serve reset
+```
+
+`<target>` can be:
+- A port number: `3000`
+- A partial URL: `localhost:3000`
+- A full URL with path: `http://localhost:3000/api`
+- An HTTPS backend with an untrusted cert: `https+insecure://localhost:8443`
+- A Unix domain socket (Linux/macOS/BSD): `unix:/var/run/myservice.sock`
+
+By default, `tailscale serve` runs in the foreground. Use `--bg` to run it as a background process.
+
+<Note>
+To expose a service to the public internet (not just your tailnet), use `tailscale funnel` instead.
+</Note>
+
+### Flags
+
+<ParamField path="--bg" type="boolean" default="false">
+  Run the serve command as a background process. When `--service` is set, this defaults to `true`.
+</ParamField>
+
+<ParamField path="--set-path" type="string">
+  Appends the specified path to the base URL for accessing the underlying service. For example, `--set-path /api` serves the target at `https://my-node.tailnet.ts.net/api`.
+</ParamField>
+
+<ParamField path="--https" type="uint" default="0">
+  Expose an HTTPS server at the specified port. This is the default mode.
+</ParamField>
+
+<ParamField path="--http" type="uint" default="0">
+  Expose an HTTP server at the specified port (serve only).
+</ParamField>
+
+<ParamField path="--tcp" type="uint" default="0">
+  Expose a TCP forwarder to forward raw TCP packets at the specified port.
+</ParamField>
+
+<ParamField path="--tls-terminated-tcp" type="uint" default="0">
+  Expose a TCP forwarder to forward TLS-terminated TCP packets at the specified port.
+</ParamField>
+
+<ParamField path="--proxy-protocol" type="uint" default="0">
+  PROXY protocol version (`1` or `2`) for TCP forwarding.
+</ParamField>
+
+<ParamField path="--yes" type="boolean" default="false">
+  Update without interactive prompts.
+</ParamField>
+
+<ParamField path="--service" type="string">
+  Serve for a named service with a distinct virtual IP instead of the node itself.
+</ParamField>
+
+<ParamField path="--accept-app-caps" type="string">
+  Comma-separated list of application capabilities to forward to the server. Each capability must match the form `{domain}/{name}`.
+</ParamField>
+
+<ParamField path="--tun" type="boolean" default="false">
+  Forward all traffic to the local machine. Only supported for services.
+</ParamField>
+
+### Subcommands
+
+| Subcommand | Description |
+|---|---|
+| `status [--json]` | View current serve configuration |
+| `reset` | Reset current serve config |
+| `drain <service>` | Gracefully drain a service (stop accepting new connections) |
+| `clear <service>` | Remove all handlers configured for a service |
+| `advertise <service>` | Re-advertise this node as a service proxy after a drain |
+| `get-config <file>` | Get service configuration to save to a file |
+| `set-config <file>` | Declaratively set service configuration from a file |
+
+### Examples
+
+```bash
+# Expose a local HTTP server on port 3000 (foreground)
+tailscale serve 3000
+
+# Run in the background
+tailscale serve --bg 3000
+
+# Serve on a specific path
+tailscale serve --set-path /api 3000
+
+# Expose an HTTPS backend with a self-signed cert
+tailscale serve https+insecure://localhost:8443
+
+# Expose via a Unix socket
+tailscale serve unix:/var/run/myservice.sock
+
+# Forward raw TCP (e.g. for SSH on port 2222)
+tailscale serve --tcp 2222 tcp://localhost:22
+
+# View current configuration
+tailscale serve status
+
+# Reset all serve configuration
+tailscale serve reset
+```
+
+---
+
+## tailscale funnel
+
+Expose a local server to the public internet using Tailscale Funnel.
+
+```bash
+tailscale funnel <target>
+tailscale funnel status [--json]
+tailscale funnel reset
+```
+
+`tailscale funnel` uses the same syntax and flags as `tailscale serve`. The difference is that Funnel makes the service accessible from the public internet, while `serve` limits access to your tailnet.
+
+<Warning>
+Funnel must be enabled in the Tailscale admin console for your tailnet before it can be used. The node must also have HTTPS enabled.
+</Warning>
+
+### Flags
+
+`tailscale funnel` accepts the same flags as `tailscale serve`:
+
+<ParamField path="--bg" type="boolean" default="false">
+  Run as a background process.
+</ParamField>
+
+<ParamField path="--set-path" type="string">
+  Serve the target at a specific URL path.
+</ParamField>
+
+<ParamField path="--https" type="uint" default="0">
+  Expose on a specific HTTPS port.
+</ParamField>
+
+<ParamField path="--tcp" type="uint" default="0">
+  Forward raw TCP at the specified port.
+</ParamField>
+
+<ParamField path="--tls-terminated-tcp" type="uint" default="0">
+  Forward TLS-terminated TCP at the specified port.
+</ParamField>
+
+<ParamField path="--yes" type="boolean" default="false">
+  Update without interactive prompts.
+</ParamField>
+
+### Subcommands
+
+| Subcommand | Description |
+|---|---|
+| `status [--json]` | View current funnel configuration |
+| `reset` | Reset current funnel config |
+
+### Examples
+
+```bash
+# Expose a local HTTP server on port 3000 publicly (foreground)
+tailscale funnel 3000
+
+# Run in the background
+tailscale funnel --bg 3000
+
+# Expose on a specific path
+tailscale funnel --set-path /webhook 3000
+
+# View current funnel configuration
+tailscale funnel status
+
+# Reset all funnel configuration
+tailscale funnel reset
+```
+
+### Serve vs. funnel
+
+| | `tailscale serve` | `tailscale funnel` |
+|---|---|---|
+| Accessible by | Your tailnet only | Anyone on the internet |
+| Authentication | Tailscale identity | None (public) |
+| Requires HTTPS | No | Yes |
+| Requires admin setup | No | Yes (enable in admin console) |

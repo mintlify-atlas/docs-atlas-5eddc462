@@ -1,0 +1,118 @@
+---
+title: "tailscale exit-node"
+description: "List, browse, and manage Tailscale exit nodes with the tailscale exit-node command"
+---
+
+## tailscale exit-node
+
+Show and manage exit nodes on your tailnet.
+
+```bash
+tailscale exit-node <subcommand> [flags]
+```
+
+Exit nodes route your internet traffic through another Tailscale node. Use `tailscale exit-node list` to discover available exit nodes, then `tailscale set --exit-node=<ip-or-hostname>` to use one.
+
+### Subcommands
+
+| Subcommand | Description |
+|---|---|
+| `list` | Show available exit nodes |
+| `suggest` | Suggest the best available exit node |
+
+---
+
+## tailscale exit-node list
+
+Show all exit nodes available in your tailnet.
+
+```bash
+tailscale exit-node list [--filter=<country>]
+```
+
+The output is a table with columns: IP, hostname, country, city, and status.
+
+For exit nodes with location data (such as Mullvad exit nodes), only the highest-priority node for each city is shown by default. Countries with multiple cities include an `Any` entry pointing to the best node in that country. Use `--filter` to see all nodes in a specific country.
+
+<Note>
+Location-based exit nodes (such as Mullvad) are not shown in `tailscale status`. Use `tailscale exit-node list` to see the full list.
+</Note>
+
+### Flags
+
+<ParamField path="--filter" type="string">
+  Filter the exit node list by country name (case-insensitive). For example, `--filter=Germany` or `--filter="United States"`. Use `--filter=` with an empty value to show all nodes.
+</ParamField>
+
+### Examples
+
+```bash
+# List all available exit nodes
+tailscale exit-node list
+
+# List exit nodes in a specific country
+tailscale exit-node list --filter=Germany
+
+# List all nodes in a country (not just the top-priority one per city)
+tailscale exit-node list --filter="United States"
+```
+
+### Using an exit node
+
+After finding an exit node, activate it with `tailscale set`:
+
+```bash
+# Use a specific exit node by IP or hostname
+tailscale set --exit-node=100.64.0.5
+
+# Automatically select any available exit node
+tailscale set --exit-node=auto:any
+
+# Stop using an exit node
+tailscale set --exit-node=
+```
+
+To allow access to local LAN resources while using an exit node:
+
+```bash
+tailscale set --exit-node=100.64.0.5 --exit-node-allow-lan-access
+```
+
+---
+
+## tailscale exit-node suggest
+
+Suggest the best available exit node for your current location and network conditions.
+
+```bash
+tailscale exit-node suggest
+```
+
+Returns the suggested exit node's name and a command to apply the suggestion. If no suggestion is available (for example, no DERP-based exit nodes are reachable), the command reports this and returns an error.
+
+### Example
+
+```bash
+tailscale exit-node suggest
+# Output:
+# Suggested exit node: fra-1-1.mullvad.ts.net
+# To accept this suggestion, use `tailscale set --exit-node=fra-1-1.mullvad.ts.net`.
+```
+
+---
+
+## Advertising as an exit node
+
+To offer your node as an exit node for other tailnet members:
+
+```bash
+tailscale set --advertise-exit-node
+```
+
+The node must then be approved in the Tailscale admin console (or via ACL policy) before other nodes can use it as an exit node.
+
+To stop advertising:
+
+```bash
+tailscale set --advertise-exit-node=false
+```

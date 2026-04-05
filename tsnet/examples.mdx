@@ -1,0 +1,438 @@
+---
+title: 'tsnet examples'
+description: 'Real-world Go code examples for common tsnet patterns.'
+keywords: ['tsnet', 'examples', 'http server', 'https', 'tls', 'dial', 'ephemeral', 'funnel', 'LocalClient']
+---
+
+These examples are derived from the tsnet source and test files. Each is a self-contained pattern you can adapt directly.
+
+## HTTP server on the tailnet
+
+The simplest tsnet application: an HTTP server that accepts connections only from tailnet peers.
+
+```go main.go
+package main
+
+import (
+    "fmt"
+    "log"
+    "net/http"
+
+    "tailscale.com/tsnet"
+)
+
+func main() {
+    s := &tsnet.Server{
+        Hostname: "tadaima",
+    }
+    defer s.Close()
+
+    ln, err := s.Listen("tcp", ":80")
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer ln.Close()
+
+    log.Fatal(http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        fmt.Fprintln(w, "Hi there! Welcome to the tailnet!")
+    })))
+}
+```
+
+Run it, then from another tailnet machine:
+
+```bash
+curl http://tadaima
+```
+
+---
+
+## HTTPS with automatic TLS
+
+`ListenTLS` wraps the listener in TLS using Tailscale's automatic certificate provisioning. HTTPS and MagicDNS must be enabled in the admin console.
+
+```go main.go
+package main
+
+import (
+    "fmt"
+    "log"
+    "net/http"
+
+    "tailscale.com/tsnet"
+)
+
+func main() {
+    s := &tsnet.Server{
+        Hostname: "aegis",
+    }
+    defer s.Close()
+
+    ln, err := s.ListenTLS("tcp", ":443")
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer ln.Close()
+
+    log.Fatal(http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        fmt.Fprintln(w, "Hi there! Welcome to the tailnet!")
+    })))
+}
+```
+
+The certificate is provisioned automatically. No manual certificate management is required.
+
+<Info>
+  `ListenTLS` blocks until the node is in the `Running` state. If startup is slow, call `s.Up(ctx)` first so you can handle timeout errors explicitly.
+</Info>
+
+---
+
+## Serving on the public internet with Funnel
+
+`ListenFunnel` exposes your service to the public internet via [Tailscale Funnel](https://tailscale.com/kb/1223/funnel). It also accepts connections from tailnet peers by default.
+
+```go main.go
+package main
+
+import (
+    "fmt"
+    "log"
+    "net/http"
+
+    "tailscale.com/tsnet"
+)
+
+func main() {
+    s := &tsnet.Server{
+        Hostname: "ophion",
+    }
+    defer s.Close()
+
+    // Also reachable from your tailnet.
+    ln, err := s.ListenFunnel("tcp", ":443")
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer ln.Close()
+
+    log.Fatal(http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        fmt.Fprintln(w, "Hello from the public internet!")
+    })))
+}
+```
+
+To restrict connections to the public internet only (tailnet peers cannot connect), pass `tsnet.FunnelOnly()`:
+
+```go
+ln, err := s.ListenFunnel("tcp", ":443", tsnet.FunnelOnly())
+```
+
+<Warning>
+  Funnel currently supports only TCP on ports 443, 8443, and 10000.
+</Warning>
+
+---
+
+## Dialing a tailnet peer
+
+Use `s.Dial` to open an outbound connection to another node on the tailnet, or use `s.HTTPClient()` for HTTP traffic.
+
+<CodeGroup>
+
+```go dial.go
+package main
+
+import (
+    "context"
+    "io"
+    "log"
+    "os"
+
+    "tailscale.com/tsnet"
+)
+
+func main() {
+    s := &tsnet.Server{Hostname: "client-node"}
+    defer s.Close()
+
+    ctx := context.Background()
+    conn, err := s.Dial(ctx, "tcp", "other-node:8080")
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer conn.Close()
+
+    io.Copy(os.Stdout, conn)
+}
+```
+
+```go http-client.go
+package main
+
+import (
+    "io"
+    "log"
+    "os"
+
+    "tailscale.com/tsnet"
+)
+
+func main() {
+    s := &tsnet.Server{Hostname: "client-node"}
+    defer s.Close()
+
+    // HTTPClient uses s.Dial as its transport.
+    cli := s.HTTPClient()
+    resp, err := cli.Get("http://other-service/api/data")
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer resp.Body.Close()
+    io.Copy(os.Stdout, resp.Body)
+}
+```
+
+</CodeGroup>
+
+---
+
+## Ephemeral node for CI/CD
+
+Set `Ephemeral: true` so the node is automatically removed from the tailnet when the process exits. Combine with an auth key for fully automated, no-interaction startup.
+
+```go main.go
+package main
+
+import (
+    "fmt"
+    "log"
+    "net/http"
+    "os"
+
+    "tailscale.com/tsnet"
+)
+
+func main() {
+    s := &tsnet.Server{
+        Hostname:  "ci-runner",
+        AuthKey:   os.Getenv("TS_AUTHKEY"),
+        Ephemeral: true,
+    }
+    defer s.Close()
+
+    ln, err := s.Listen("tcp", ":80")
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer ln.Close()
+
+    log.Fatal(http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        fmt.Fprintln(w, "CI runner ready")
+    })))
+}
+```
+
+<Tip>
+  Combine ephemeral nodes with `AdvertiseTags` to apply ACL policy without manually managing which nodes are allowed to connect:
+
+  ```go
+  s := &tsnet.Server{
+      Hostname:      "ci-runner",
+      AuthKey:       os.Getenv("TS_AUTHKEY"),
+      Ephemeral:     true,
+      AdvertiseTags: []string{"tag:ci"},
+  }
+  ```
+</Tip>
+
+---
+
+## Identifying the connecting peer with LocalClient
+
+`LocalClient.WhoIs` resolves a remote address to a Tailscale identity — useful for access control and personalized responses.
+
+```go main.go
+package main
+
+import (
+    "fmt"
+    "html"
+    "log"
+    "net/http"
+    "strings"
+
+    "tailscale.com/tsnet"
+)
+
+func firstLabel(s string) string {
+    s, _, _ = strings.Cut(s, ".")
+    return s
+}
+
+func main() {
+    s := &tsnet.Server{Hostname: "tshello"}
+    defer s.Close()
+
+    ln, err := s.Listen("tcp", ":80")
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer ln.Close()
+
+    lc, err := s.LocalClient()
+    if err != nil {
+        log.Fatal(err)
+    }
+
+    log.Fatal(http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        who, err := lc.WhoIs(r.Context(), r.RemoteAddr)
+        if err != nil {
+            http.Error(w, err.Error(), 500)
+            return
+        }
+        fmt.Fprintf(w, "<html><body><h1>Hello, tailnet!</h1>\n")
+        fmt.Fprintf(w, "<p>You are <b>%s</b> from <b>%s</b> (%s)</p>",
+            html.EscapeString(who.UserProfile.LoginName),
+            html.EscapeString(firstLabel(who.Node.ComputedName)),
+            r.RemoteAddr)
+    })))
+}
+```
+
+---
+
+## Multiple server instances in one process
+
+Each `tsnet.Server` becomes a separate node on the tailnet. Give each a distinct `Hostname` and `Dir`.
+
+```go main.go
+package main
+
+import (
+    "log"
+    "os"
+    "path/filepath"
+
+    "tailscale.com/tsnet"
+)
+
+func main() {
+    baseDir := "/data"
+    hostnames := []string{"ichika", "nino", "miku", "yotsuba", "itsuki"}
+
+    var servers []*tsnet.Server
+    for _, hostname := range hostnames {
+        dir := filepath.Join(baseDir, hostname)
+        if err := os.MkdirAll(dir, 0700); err != nil {
+            log.Fatal(err)
+        }
+        srv := &tsnet.Server{
+            Hostname:  hostname,
+            AuthKey:   os.Getenv("TS_AUTHKEY"),
+            Ephemeral: true,
+            Dir:       dir,
+        }
+        if err := srv.Start(); err != nil {
+            log.Fatalf("can't start tsnet server %s: %v", hostname, err)
+        }
+        servers = append(servers, srv)
+    }
+
+    defer func() {
+        for _, srv := range servers {
+            srv.Close()
+        }
+    }()
+
+    // ... use each server's Listen/Dial independently
+    select {} // block forever
+}
+```
+
+---
+
+## Tailscale Service with multiple ports
+
+`ListenService` advertises a named [Tailscale Service](https://tailscale.com/kb/1552/tailscale-services). Call it multiple times with the same service name to advertise multiple ports.
+
+```go main.go
+package main
+
+import (
+    "fmt"
+    "log"
+    "net/http"
+    _ "net/http/pprof"
+    "strings"
+
+    "tailscale.com/tsnet"
+)
+
+func main() {
+    srv := &tsnet.Server{
+        Hostname:      "shu",
+        AdvertiseTags: []string{"tag:server"},
+    }
+    defer srv.Close()
+
+    // Primary HTTPS listener.
+    ln, err := srv.ListenService("svc:my-service", tsnet.ServiceModeHTTP{
+        HTTPS: true,
+        Port:  443,
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+
+    // Secondary listener for pprof on port 6060.
+    pprofLn, err := srv.ListenService("svc:my-service", tsnet.ServiceModeTCP{
+        Port: 6060,
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer pprofLn.Close()
+
+    go func() {
+        log.Printf("pprof listening on http://%v:6060", pprofLn.FQDN)
+        handler := func(w http.ResponseWriter, r *http.Request) {
+            if !strings.HasPrefix("/debug/pprof", r.URL.Path) {
+                r.URL.Path = "/debug/pprof" + r.URL.Path
+            }
+            http.DefaultServeMux.ServeHTTP(w, r)
+        }
+        if err := http.Serve(pprofLn, http.HandlerFunc(handler)); err != nil {
+            log.Fatal("pprof serve error:", err)
+        }
+    }()
+
+    log.Printf("Listening on https://%v", ln.FQDN)
+    log.Fatal(http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        fmt.Fprintln(w, "<html><body><h1>Hello, tailnet!</h1>")
+    })))
+}
+```
+
+<Note>
+  Service hosts must be tagged nodes. Set `AdvertiseTags` to at least one tag and ensure the tag is defined in your tailnet's ACL policy.
+</Note>
+
+---
+
+## Waiting for the node to be ready
+
+If you need the node's Tailscale IP before opening listeners, call `Up`:
+
+```go
+ctx := context.Background()
+status, err := s.Up(ctx)
+if err != nil {
+    log.Fatal(err)
+}
+ip4, ip6 := s.TailscaleIPs()
+log.Printf("node ready: %v / %v", ip4, ip6)
+log.Printf("cert domains: %v", s.CertDomains())
+```
+
+`Up` blocks until the node reaches the `Running` state and returns the full `ipnstate.Status`.

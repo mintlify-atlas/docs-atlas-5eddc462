@@ -1,0 +1,117 @@
+---
+title: "CLI overview"
+description: "Complete reference for the tailscale command-line interface"
+---
+
+The `tailscale` CLI is the primary way to configure and control the Tailscale daemon (`tailscaled`) from the command line. It communicates with `tailscaled` over a local socket.
+
+```bash
+tailscale [flags] <subcommand> [command flags]
+```
+
+For help on any subcommand, append `--help`:
+
+```bash
+tailscale status --help
+```
+
+<Note>
+This CLI is under active development. Commands and flags may change between releases.
+</Note>
+
+## Global flags
+
+<ParamField path="--socket" type="string">
+  Path to the `tailscaled` Unix socket. Defaults to the platform-specific default socket path.
+</ParamField>
+
+## Subcommands
+
+### Connection
+
+| Command | Description |
+|---|---|
+| `up` | Connect to Tailscale, logging in if needed |
+| `down` | Disconnect from Tailscale |
+| `set` | Change specified preferences |
+| `login` | Log in to a Tailscale account |
+| `logout` | Log out and disconnect from Tailscale |
+| `switch` | Switch to a different Tailscale account |
+
+### Status and diagnostics
+
+| Command | Description |
+|---|---|
+| `status` | Show state of tailscaled and its connections |
+| `ping` | Ping a host at the Tailscale layer, see how it routed |
+| `ip` | Show Tailscale IP addresses |
+| `netcheck` | Print an analysis of local network conditions |
+| `metrics` | Show Tailscale metrics |
+| `whois` | Show information about a Tailscale machine |
+| `bugreport` | Print a shareable identifier to help diagnose issues |
+
+### Networking
+
+| Command | Description |
+|---|---|
+| `dns` | Diagnose the internal DNS forwarder |
+| `exit-node` | Show and manage exit nodes |
+| `nc` | Connect to a port on a host, similar to `netcat` |
+
+### Sharing and serving
+
+| Command | Description |
+|---|---|
+| `serve` | Serve content and local servers on your tailnet |
+| `funnel` | Serve content and local servers on the internet |
+| `file` | Send and receive files |
+| `drive` | Share a directory to your tailnet |
+
+### SSH
+
+| Command | Description |
+|---|---|
+| `ssh` | SSH to a Tailscale machine |
+
+### Security
+
+| Command | Description |
+|---|---|
+| `lock` | Manage tailnet lock |
+| `cert` | Get TLS certs for a domain |
+
+### System
+
+| Command | Description |
+|---|---|
+| `version` | Print Tailscale version |
+| `update` | Update Tailscale to the latest or a target version |
+| `configure` | Configure the host for Tailscale use |
+| `licenses` | Show open-source license information |
+| `debug` | Debug commands for diagnostics (not for everyday use) |
+
+## Key pages
+
+<CardGroup cols={2}>
+  <Card title="up and down" href="/cli/up-down">
+    Connect, disconnect, and configure preferences.
+  </Card>
+  <Card title="Status, ping, IP, netcheck" href="/cli/status-ping">
+    Inspect connection state and diagnose network issues.
+  </Card>
+  <Card title="Serve and funnel" href="/cli/serve-funnel">
+    Expose local services to your tailnet or the internet.
+  </Card>
+  <Card title="SSH" href="/cli/ssh">
+    Connect to Tailscale SSH-enabled machines.
+  </Card>
+  <Card title="DNS" href="/cli/dns">
+    Diagnose the internal DNS forwarder.
+  </Card>
+  <Card title="Exit nodes" href="/cli/exit-nodes">
+    List, select, and manage exit nodes.
+  </Card>
+  <Card title="Tailnet lock" href="/cli/network-lock">
+    Manage tailnet lock signing keys.
+  </Card>
+</CardGroup>

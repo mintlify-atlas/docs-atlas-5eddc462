@@ -1,0 +1,240 @@
+---
+title: "tailscale status / ping / ip / netcheck"
+description: "Commands to inspect connection state and diagnose Tailscale network conditions"
+---
+
+## tailscale status
+
+Show the state of `tailscaled` and its connections to other nodes.
+
+```bash
+tailscale status [--active] [--web] [--json]
+```
+
+The default output is a table with columns: IP, hostname, owner, OS, and connection status. Each row represents the local node or a peer.
+
+Connection status values include:
+- `-` — no traffic has been exchanged
+- `idle` — traffic was exchanged but the session is no longer active
+- `active; direct <addr>` — connected via a direct path
+- `active; relay "<region>"` — connected via a DERP relay
+- `offline` — node has not been seen recently
+
+### Flags
+
+<ParamField path="--json" type="boolean" default="false">
+  Output status in JSON format. The structure matches the `Status` type in [`ipnstate.go`](https://github.com/tailscale/tailscale/blob/main/ipn/ipnstate/ipnstate.go). Format is subject to change between releases.
+</ParamField>
+
+<ParamField path="--active" type="boolean" default="false">
+  Filter output to only show peers with active sessions. Not applicable in web mode.
+</ParamField>
+
+<ParamField path="--self" type="boolean" default="true">
+  Include the local machine in the output.
+</ParamField>
+
+<ParamField path="--peers" type="boolean" default="true">
+  Include peer machines in the output.
+</ParamField>
+
+<ParamField path="--header" type="boolean" default="false">
+  Show column headers in the table output.
+</ParamField>
+
+<ParamField path="--web" type="boolean" default="false">
+  Run a local webserver serving an HTML status page instead of printing to the terminal.
+</ParamField>
+
+<ParamField path="--listen" type="string" default="127.0.0.1:8384">
+  Listen address for web mode. Use port `0` for automatic port assignment.
+</ParamField>
+
+<ParamField path="--browser" type="boolean" default="true">
+  Automatically open a browser window in web mode.
+</ParamField>
+
+### Examples
+
+```bash
+# Print status table
+tailscale status
+
+# Print status table with column headers
+tailscale status --header
+
+# Show only active peers
+tailscale status --active
+
+# Output status as JSON
+tailscale status --json
+
+# Serve status as HTML at localhost:8384
+tailscale status --web
+```
+
+### JSON output
+
+The JSON format includes fields such as `BackendState`, `Self`, `Peer`, `User`, `CurrentTailnet`, and `MagicDNSSuffix`. Refer to the source type definition for the current schema.
+
+<Warning>
+The JSON format has changed between releases and may change again. Pin to a specific Tailscale version when scripting against this output.
+</Warning>
+
+---
+
+## tailscale ping
+
+Ping a peer node at the Tailscale layer and report which route each response took.
+
+```bash
+tailscale ping <hostname-or-IP>
+```
+
+The first ping or two typically travel via DERP (Tailscale's relay) while NAT traversal finds a direct path. By default, `tailscale ping` stops after 10 pings or once a direct path is established.
+
+<Note>
+If `tailscale ping` succeeds but a normal `ping` does not, the operating system firewall on one side is likely blocking ICMP packets. `tailscale ping` operates at the Tailscale disco layer and does not inject packets into either side's TUN device.
+</Note>
+
+The target must resolve to a Tailscale IP (`100.x.y.z`) or a subnet IP advertised by a Tailscale subnet router.
+
+### Flags
+
+<ParamField path="-c" type="integer" default="10">
+  Maximum number of pings to send. Use `0` for no limit.
+</ParamField>
+
+<ParamField path="--until-direct" type="boolean" default="true">
+  Stop once a direct (non-DERP) path is established.
+</ParamField>
+
+<ParamField path="--timeout" type="duration" default="5s">
+  Timeout before giving up on each individual ping.
+</ParamField>
+
+<ParamField path="--tsmp" type="boolean" default="false">
+  Send a TSMP-level ping (through WireGuard, but not the host OS network stack).
+</ParamField>
+
+<ParamField path="--icmp" type="boolean" default="false">
+  Send an ICMP-level ping (through WireGuard, but not the local host OS network stack).
+</ParamField>
+
+<ParamField path="--peerapi" type="boolean" default="false">
+  Try hitting the peer's peerapi HTTP server.
+</ParamField>
+
+<ParamField path="--size" type="integer" default="0">
+  Size of the ping message in bytes (disco pings only). Use `0` for the minimum size.
+</ParamField>
+
+<ParamField path="--verbose" type="boolean" default="false">
+  Verbose output, including resolved IP addresses.
+</ParamField>
+
+### Examples
+
+```bash
+# Ping a peer by hostname
+tailscale ping my-laptop
+
+# Ping a peer by Tailscale IP
+tailscale ping 100.64.0.1
+
+# Send 5 pings and stop
+tailscale ping -c 5 my-server
+
+# ICMP ping (exercises the WireGuard path but not the OS network stack)
+tailscale ping --icmp my-server
+```
+
+---
+
+## tailscale ip
+
+Print the Tailscale IP address(es) for the local node or a named peer.
+
+```bash
+tailscale ip [-1] [-4] [-6] [peer hostname or IP address]
+```
+
+Without arguments, prints the Tailscale IP(s) of the current node. With an argument, looks up the named peer and prints its IP(s).
+
+### Flags
+
+<ParamField path="-1" type="boolean" default="false">
+  Print only one IP address.
+</ParamField>
+
+<ParamField path="-4" type="boolean" default="false">
+  Print only the IPv4 address.
+</ParamField>
+
+<ParamField path="-6" type="boolean" default="false">
+  Print only the IPv6 address.
+</ParamField>
+
+<ParamField path="--assert" type="string">
+  Assert that one of the node's Tailscale IPs matches this IP address. Exits non-zero if not.
+</ParamField>
+
+### Examples
+
+```bash
+# Print all Tailscale IPs for the local node
+tailscale ip
+
+# Print only the IPv4 address of the local node
+tailscale ip -4
+
+# Print the IP of a peer
+tailscale ip my-laptop
+
+# Assert the local node has a specific IP
+tailscale ip --assert 100.64.0.5
+```
+
+---
+
+## tailscale netcheck
+
+Print an analysis of local network conditions, including NAT type and DERP relay latency.
+
+```bash
+tailscale netcheck
+```
+
+The output includes:
+- Whether UDP, IPv6, IPv4, and PCP/PMP/UPnP are available
+- The detected NAT type
+- Preferred DERP region and latency to all DERP regions
+- Any mapping address discovered
+
+### Flags
+
+<ParamField path="--format" type="string" default="">
+  Output format. Options: empty (human-readable), `json`, or `json-line`.
+</ParamField>
+
+<ParamField path="--verbose" type="boolean" default="false">
+  Enable verbose log output.
+</ParamField>
+
+<ParamField path="--bind-address" type="string">
+  Local IP address to bind when sending and receiving connectivity probes. Defaults to OS-assigned.
+</ParamField>
+
+<ParamField path="--bind-port" type="integer" default="0">
+  UDP port to use when sending and receiving connectivity probes. Defaults to OS-assigned.
+</ParamField>
+
+### Examples
+
+```bash
+# Human-readable network check
+tailscale netcheck
+
+# Machine-readable JSON output
+tailscale netcheck --format=json
+```

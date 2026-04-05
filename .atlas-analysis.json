@@ -1,0 +1,129 @@
+{
+  "projectType": "saas",
+  "projectName": "Tailscale",
+  "projectDescription": "A secure, zero-config VPN built on WireGuard that makes it easy to connect devices and services with 2FA, SSO, and fine-grained access controls.",
+  "theme": "aspen",
+  "primaryColor": "#848484",
+  "lightColor": "#222222",
+  "darkColor": "#d5d5d5",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "CLI Reference",
+            "pages": [
+              "cli/overview",
+              "cli/up-down",
+              "cli/status-ping",
+              "cli/serve-funnel",
+              "cli/ssh",
+              "cli/dns",
+              "cli/exit-nodes",
+              "cli/network-lock"
+            ]
+          },
+          {
+            "group": "Features",
+            "pages": [
+              "features/tailscale-ssh",
+              "features/serve-and-funnel",
+              "features/exit-nodes",
+              "features/magicdns",
+              "features/taildrive"
+            ]
+          },
+          {
+            "group": "Security",
+            "pages": [
+              "security/acls",
+              "security/network-lock",
+              "security/oauth-sso"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "deployment/linux",
+              "deployment/docker",
+              "deployment/kubernetes",
+              "deployment/configuration"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Developer SDK",
+        "groups": [
+          {
+            "group": "tsnet",
+            "pages": [
+              "tsnet/overview",
+              "tsnet/getting-started",
+              "tsnet/server-api",
+              "tsnet/examples"
+            ]
+          },
+          {
+            "group": "Local API",
+            "pages": [
+              "localapi/overview",
+              "localapi/endpoints"
+            ]
+          },
+          {
+            "group": "Kubernetes Operator",
+            "pages": [
+              "k8s/overview",
+              "k8s/installation",
+              "k8s/proxy-and-ingress"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Zero-config WireGuard VPN with automatic peer discovery via DERP relay network",
+    "Tailscale SSH — SSH access to nodes without managing keys",
+    "Serve and Funnel — expose local services to your tailnet or the public internet",
+    "Exit Nodes — route traffic through specific nodes for privacy or geo-routing",
+    "MagicDNS — automatic DNS for all nodes in your tailnet",
+    "Network Lock (TKA) — cryptographic key authority for tamper-proof network management",
+    "tsnet — embed Tailscale as a Go library in your own applications",
+    "Kubernetes Operator — integrate Tailscale with Kubernetes clusters",
+    "Taildrive — peer-to-peer file sharing across your tailnet",
+    "OAuth2/SSO/2FA authentication via identity providers"
+  ],
+  "publicApiSurface": [
+    "tailscale up [flags] — connect to Tailscale network",
+    "tailscale down — disconnect from Tailscale",
+    "tailscale set [flags] — change node settings",
+    "tailscale status — show connection status",
+    "tailscale ping <host> — ping a Tailscale peer",
+    "tailscale ssh [user@]<host> — SSH to a Tailscale machine",
+    "tailscale serve [flags] <target> — expose a local service to your tailnet",
+    "tailscale funnel [flags] <target> — expose a local service to the internet",
+    "tailscale ip — print Tailscale IP address",
+    "tailscale dns — DNS management commands",
+    "tailscale exit-node — manage exit nodes",
+    "tailscale lock — Tailnet Key Authority (network lock) management",
+    "tailscale file — send/receive files via Taildrop",
+    "tailscale netcheck — check network conditions",
+    "tailscale update — update Tailscale client",
+    "tsnet.Server — embedded Tailscale server for Go applications",
+    "tsnet.Server.Listen() — create a net.Listener on the tailnet",
+    "tsnet.Server.Dial() — dial connections over the tailnet",
+    "tsnet.Server.LocalClient() — access the local Tailscale API",
+    "local.Client — local API client for tailscaled"
+  ]
+}

@@ -1,0 +1,130 @@
+---
+title: "Tailscale SSH"
+description: "SSH into any node on your tailnet without managing keys or firewall rules, with access controlled by your Tailscale ACL policy."
+keywords: ["ssh", "tailscale ssh", "authorized_keys", "session recording", "identity provider"]
+---
+
+Tailscale SSH replaces the traditional SSH key management workflow. Instead of distributing and rotating `authorized_keys` files, authentication is handled by your Tailscale identity provider. Your ACL policy controls who can SSH to which nodes, and sessions can be recorded for audit purposes.
+
+<Note>
+Tailscale SSH is supported on Linux, macOS (standalone build only), and other Unix-like systems. It is not available on macOS builds from the App Store or TestFlight.
+</Note>
+
+## How it works
+
+When you enable Tailscale SSH, `tailscaled` runs an integrated SSH server on port 22 of your node's Tailscale IP. Incoming connections are authenticated against your Tailscale identity — no SSH keys are involved. The SSH server advertises its host keys through the Tailscale coordination server, so clients can verify them automatically without relying on `~/.ssh/known_hosts`.
+
+Your ACL policy (`ssh` rules) determines which principals can connect to which nodes and as which local users.
+
+## Enable Tailscale SSH
+
+<Steps>
+  <Step title="Enable the SSH server on a node">
+    Run one of the following on the node you want to make accessible:
+
+    ```bash
+    # Enable when (re-)joining the tailnet
+    tailscale up --ssh
+
+    # Enable on an already-connected node
+    tailscale set --ssh
+    ```
+  </Step>
+  <Step title="Configure ACL rules">
+    Add `ssh` rules to your tailnet ACL policy in the [Tailscale admin console](https://login.tailscale.com/admin/acls). For example, to allow all users to SSH into their own devices:
+
+    ```json
+    "ssh": [
+      {
+        "action": "accept",
+        "src":    ["autogroup:member"],
+        "dst":    ["autogroup:self"],
+        "users":  ["autogroup:nonroot"]
+      }
+    ]
+    ```
+  </Step>
+  <Step title="Connect from any SSH client">
+    Connect using your normal `ssh` client or the `tailscale ssh` wrapper:
+
+    ```bash
+    # Standard SSH client — works when MagicDNS is enabled
+    ssh alice@my-server
+
+    # Tailscale SSH wrapper — resolves hostnames via MagicDNS even if --accept-dns=false
+    tailscale ssh alice@my-server
+
+    # Connect by Tailscale IP
+    ssh alice@100.x.y.z
+    ```
+  </Step>
+</Steps>
+
+## The `tailscale ssh` wrapper
+
+The `tailscale ssh` command is an optional wrapper around your system `ssh` binary. Most users can use a plain `ssh` client directly, but the wrapper is useful in specific situations:
+
+- **MagicDNS is disabled** (`--accept-dns=false`): the wrapper resolves hostnames through Tailscale even when the system resolver is not set up.
+- **Userspace networking mode**: the wrapper supplies a `ProxyCommand` that tunnels the connection through `tailscaled`.
+- **Automatic host key verification**: the wrapper writes a `known_hosts` file populated from host keys published through the coordination server, and enforces `StrictHostKeyChecking yes`.
+
+```bash
+tailscale ssh [user@]<host> [ssh-args...]
+```
+
+## Authentication flow
+
+Tailscale SSH authenticates connections using the following steps:
+
+1. The connecting node must already be part of the same tailnet (authenticated with your identity provider).
+2. The SSH server checks the tailnet ACL `ssh` rules to decide whether the connection is allowed.
+3. If permitted, the session starts as the local user specified in `users`.
+4. No SSH keys, passwords, or certificates are evaluated — identity is entirely from Tailscale.
+
+## Session recording
+
+When enabled via ACL policy, Tailscale SSH can record terminal sessions. Recordings are streamed to a configurable session recording endpoint. Enabling recording for a rule looks like:
+
+```json
+"ssh": [
+  {
+    "action": "accept",
+    "src":    ["autogroup:member"],
+    "dst":    ["tag:production"],
+    "users":  ["root"],
+    "recorder": ["tag:recorder"],
+    "enforceRecorder": true
+  }
+]
+```
+
+<Warning>
+Setting `enforceRecorder: true` causes the session to be terminated if the recorder becomes unavailable. Remove this field if you want sessions to continue even when recording is not possible.
+</Warning>
+
+## Differences from traditional SSH
+
+<AccordionGroup>
+  <Accordion title="No key management">
+    You do not need to distribute, rotate, or revoke SSH keys. Authentication derives from the identity your tailnet members already have from your identity provider (Google, GitHub, Okta, etc.).
+  </Accordion>
+  <Accordion title="No firewall changes">
+    SSH traffic travels over the encrypted Tailscale overlay network. Port 22 does not need to be open to the public internet.
+  </Accordion>
+  <Accordion title="ACL-controlled access">
+    Access is defined in your central ACL policy rather than in per-node `authorized_keys` files. Changes take effect immediately across all nodes.
+  </Accordion>
+  <Accordion title="Host key verification via coordination server">
+    Host keys are published through the Tailscale coordination server. The `tailscale ssh` wrapper verifies them automatically, eliminating first-connection trust-on-first-use prompts.
+  </Accordion>
+</AccordionGroup>
+
+## Disable Tailscale SSH
+
+```bash
+tailscale set --ssh=false
+```
+
+<Warning>
+If you are currently connected over a Tailscale SSH session, disabling SSH will terminate your session. Ensure you have an alternative way to access the node before running this command.
+</Warning>

@@ -1,0 +1,193 @@
+---
+title: "Access Control Lists (ACLs)"
+description: "Control which devices and users can communicate across your tailnet using a HuJSON policy file."
+keywords: ["acl", "access control", "policy", "firewall", "tailnet", "groups", "tags"]
+---
+
+Access Control Lists (ACLs) define which nodes and users in your tailnet can communicate with each other. Tailscale enforces a single policy file across your entire tailnet — every connection is checked against this file before it is allowed.
+
+By default, Tailscale allows all nodes in a tailnet to communicate with each other. Once you add your first ACL rule, the default changes to **deny all**, and only explicitly allowed connections are permitted.
+
+## Managing the ACL policy file
+
+The ACL policy is a [HuJSON](https://github.com/tailscale/hujson) file — a superset of JSON that allows comments and trailing commas. You edit it from the **Access Controls** page in the [Tailscale admin console](https://login.tailscale.com/admin/acls).
+
+Changes you save take effect immediately across all nodes in your tailnet.
+
+<Note>
+  All ACL rules use an **allow** model. There is no explicit deny action — traffic not matched by any rule is dropped.
+</Note>
+
+## Policy file structure
+
+A policy file contains several top-level keys. You do not need to use all of them.
+
+<AccordionGroup>
+  <Accordion title="groups — named sets of users">
+    Groups let you refer to sets of users by a logical name. Group names must begin with `group:`.
+
+    ```json policy.hujson
+    {
+      "groups": {
+        "group:dev": ["alice@example.com", "bob@example.com"],
+        "group:ops": ["admin@example.com"]
+      }
+    }
+    ```
+
+    Use groups as sources or destinations in `acls` rules to avoid repeating individual email addresses.
+  </Accordion>
+
+  <Accordion title="hosts — named IP addresses or ranges">
+    The `hosts` key assigns friendly names to individual IPs, CIDR ranges, or Tailscale IPs so you can reference them by name in rules.
+
+    ```json policy.hujson
+    {
+      "hosts": {
+        "prod-db": "100.64.0.10",
+        "internal-subnet": "10.0.0.0/8"
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="acls — allow rules">
+    The `acls` section is a list of rules. Each rule specifies a source (`src`), destination (`dst`), and the `action` to take. The only supported action is `accept`.
+
+    Destinations are written as `<host>:<port>`, where `*` matches any port.
+
+    Rules are evaluated **top to bottom**. The first matching rule wins. If no rule matches, the connection is denied.
+
+    ```json policy.hujson
+    {
+      "acls": [
+        // ops can reach everything
+        {"action": "accept", "src": ["group:ops"], "dst": ["*:*"]},
+        // dev can reach nodes tagged as dev on any port
+        {"action": "accept", "src": ["group:dev"], "dst": ["tag:dev:*"]}
+      ]
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="tagOwners — who can assign tags">
+    Tags allow you to classify nodes by role (for example, `tag:dev` or `tag:prod`) rather than by owner. The `tagOwners` key specifies which users or groups are allowed to assign each tag.
+
+    ```json policy.hujson
+    {
+      "tagOwners": {
+        "tag:dev": ["group:ops"],
+        "tag:prod": ["admin@example.com"]
+      }
+    }
+    ```
+
+    A tag can only be applied to a node by someone listed in its `tagOwners` entry. Nodes with tags lose their user-based ownership for ACL purposes and are matched only by their tags.
+  </Accordion>
+
+  <Accordion title="ssh — Tailscale SSH access rules">
+    The `ssh` key defines which users can SSH into which nodes using [Tailscale SSH](/features/tailscale-ssh). Rules specify source users (`src`), destination nodes (`dst`), the target OS username (`users`), and the `action`.
+
+    ```json policy.hujson
+    {
+      "ssh": [
+        {
+          "action": "accept",
+          "src": ["group:ops"],
+          "dst": ["tag:prod"],
+          "users": ["root", "ubuntu"]
+        },
+        {
+          "action": "accept",
+          "src": ["autogroup:member"],
+          "dst": ["autogroup:self"],
+          "users": ["autogroup:nonroot"]
+        }
+      ]
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="nodeAttrs — per-node attributes">
+    The `nodeAttrs` key grants special capabilities to specific nodes. For example, you can designate nodes as exit nodes.
+
+    ```json policy.hujson
+    {
+      "nodeAttrs": [
+        {
+          "target": ["tag:exit"],
+          "attr": ["mullvad", "exit-node"]
+        }
+      ]
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Full example policy
+
+The following policy demonstrates a typical setup with two groups, tag-based rules, and SSH access:
+
+```json policy.hujson
+{
+  // Groups of users
+  "groups": {
+    "group:dev": ["alice@example.com", "bob@example.com"],
+    "group:ops": ["admin@example.com"]
+  },
+
+  // Named hosts for convenience
+  "hosts": {
+    "prod-db": "100.64.0.10"
+  },
+
+  // Allow rules (top-to-bottom, first match wins)
+  "acls": [
+    // ops can reach everything
+    {"action": "accept", "src": ["group:ops"], "dst": ["*:*"]},
+    // dev can reach nodes tagged as dev on any port
+    {"action": "accept", "src": ["group:dev"], "dst": ["tag:dev:*"]}
+  ],
+
+  // Only ops can assign the dev and prod tags
+  "tagOwners": {
+    "tag:dev": ["group:ops"],
+    "tag:prod": ["group:ops"]
+  },
+
+  // Tailscale SSH rules
+  "ssh": [
+    {
+      "action": "accept",
+      "src": ["group:ops"],
+      "dst": ["tag:prod"],
+      "users": ["root", "ubuntu"]
+    }
+  ]
+}
+```
+
+## Autogroups
+
+Tailscale provides built-in autogroups that you can use in `src` and `dst` without defining them yourself:
+
+| Autogroup | Matches |
+|---|---|
+| `autogroup:member` | All authenticated members of the tailnet |
+| `autogroup:tagged` | All nodes that have at least one tag |
+| `autogroup:self` | The node initiating the connection |
+| `autogroup:nonroot` | Any OS user that is not `root` |
+
+## Tips for writing ACL rules
+
+<Tip>
+  Start with the most permissive rules (like `group:ops` reaching `*:*`) at the top, and narrow rules below them. Broader rules should come first.
+</Tip>
+
+<Warning>
+  Adding your first ACL rule changes the default from **allow all** to **deny all**. Make sure your rule set covers all the connections you need before saving.
+</Warning>
+
+- Use tags for service nodes (servers, containers, CI runners) so rules don't depend on individual user identities.
+- Use groups for people so you can add or remove access in one place.
+- Test changes by saving and then verifying connectivity from an affected node.

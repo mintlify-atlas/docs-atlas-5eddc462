@@ -1,0 +1,134 @@
+---
+title: "tailscale dns"
+description: "Diagnose the Tailscale internal DNS forwarder with tailscale dns status and tailscale dns query"
+---
+
+## tailscale dns
+
+Tools for diagnosing the Tailscale internal DNS forwarder (`100.100.100.100`).
+
+```bash
+tailscale dns status [--all] [--json]
+tailscale dns query [--json] <name> [type]
+```
+
+For more information about DNS in Tailscale, see the [Tailscale DNS documentation](https://tailscale.com/kb/1054/dns).
+
+---
+
+## tailscale dns status
+
+Print the current DNS status and configuration.
+
+```bash
+tailscale dns status [--all] [--json]
+```
+
+Output includes:
+
+- Whether the built-in DNS forwarder (`Use Tailscale DNS`) is enabled on this node.
+- The MagicDNS configuration provided by the coordination server: enablement status, DNS suffix, resolvers, split DNS routes, search domains, and (with `--all`) fallback resolvers, nameservers, certificate domains, extra records, and the exit node filtered set.
+- The DNS configuration that Tailscale believes the operating system is currently using.
+
+<Note>
+The output format of this command is preliminary and may change in future releases.
+</Note>
+
+### Flags
+
+<ParamField path="--all" type="boolean" default="false">
+  Output advanced debugging information, including fallback resolvers, nameserver IP addresses, certificate domains, extra records, and the exit node DNS filtered set.
+</ParamField>
+
+<ParamField path="--json" type="boolean" default="false">
+  Output in JSON format.
+</ParamField>
+
+### Examples
+
+```bash
+# Show DNS status in human-readable format
+tailscale dns status
+
+# Show all advanced debugging fields
+tailscale dns status --all
+
+# Output as JSON
+tailscale dns status --json
+```
+
+### Output sections
+
+**Use Tailscale DNS status** — whether this node is configured to send DNS queries to the Tailscale DNS resolver (`--accept-dns` preference).
+
+**MagicDNS configuration** — the DNS config pushed from the coordination server:
+- MagicDNS enabled/disabled tailnet-wide and the DNS suffix (e.g. `example.ts.net`)
+- Resolvers in preference order
+- Split DNS routes mapping domains to resolvers
+- Search domains
+
+**System DNS configuration** — the nameservers and search domains the OS is currently using, as detected by Tailscale.
+
+---
+
+## tailscale dns query
+
+Perform a DNS query using the internal Tailscale DNS forwarder (`100.100.100.100`).
+
+```bash
+tailscale dns query [--json] <name> [type]
+```
+
+By default, queries for an `A` record. Specify a second argument to query a different record type.
+
+Supported record types: `A`, `AAAA`, `CNAME`, `MX`, `NS`, `PTR`, `SRV`, `TXT`.
+
+The output shows the resolver(s) used to resolve the query, the DNS response code, and the answer records.
+
+### Arguments
+
+| Argument | Description |
+|---|---|
+| `<name>` | The DNS name to query (required). |
+| `[type]` | DNS record type. Defaults to `A`. Case-insensitive. |
+
+### Flags
+
+<ParamField path="--json" type="boolean" default="false">
+  Output in JSON format. Includes resolver info, response code, and all answer records.
+</ParamField>
+
+### Examples
+
+```bash
+# Query A record for a hostname
+tailscale dns query my-server
+
+# Query AAAA record
+tailscale dns query my-server AAAA
+
+# Query MX records for a domain
+tailscale dns query example.com MX
+
+# Query TXT records
+tailscale dns query _dmarc.example.com TXT
+
+# Output as JSON
+tailscale dns query my-server A --json
+```
+
+### Output format
+
+The human-readable output includes:
+
+```
+DNS query for "my-server" (A) using internal resolver:
+
+Forwarding to resolver: 8.8.8.8
+
+Response code: Success
+
+Name                TTL   Class  Type  Body
+----                ---   -----  ----  ----
+my-server.          300   IN     A     100.64.0.5
+```

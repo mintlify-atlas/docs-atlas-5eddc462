@@ -1,0 +1,122 @@
+---
+title: 'Installing the Kubernetes Operator'
+description: 'Install the Tailscale Kubernetes Operator using Helm, provide OAuth credentials, and verify the operator is running.'
+keywords: ['kubernetes', 'operator', 'helm', 'installation', 'oauth', 'k8s']
+---
+
+## Prerequisites
+
+- A Kubernetes cluster (version 1.22 or later recommended)
+- `kubectl` configured to access your cluster
+- `helm` v3 installed locally
+- A Tailscale account with admin access
+- A Tailscale OAuth client with the `Devices` write scope
+
+<Tip>
+  To create an OAuth client, go to the [Tailscale admin console](https://login.tailscale.com/admin/settings/oauth) and generate a new client. Save the client ID and client secret — the secret is only shown once.
+</Tip>
+
+## Install with Helm
+
+<Steps>
+  <Step title="Add the Tailscale Helm repository">
+    ```bash
+    helm repo add tailscale https://pkgs.tailscale.com/helmcharts
+    helm repo update
+    ```
+  </Step>
+
+  <Step title="Install the operator">
+    Replace `<CLIENT_ID>` and `<CLIENT_SECRET>` with your OAuth credentials:
+
+    ```bash
+    helm upgrade --install tailscale-operator tailscale/tailscale-operator \
+      --namespace=tailscale \
+      --create-namespace \
+      --set-string oauth.clientId=<CLIENT_ID> \
+      --set-string oauth.clientSecret=<CLIENT_SECRET> \
+      --wait
+    ```
+
+    The `--wait` flag blocks until all operator pods are ready.
+  </Step>
+
+  <Step title="Verify the operator is running">
+    ```bash
+    kubectl get pods -n tailscale
+    ```
+
+    You should see an `operator` pod in the `Running` state:
+
+    ```
+    NAME                        READY   STATUS    RESTARTS   AGE
+    operator-6d9f7b4c8d-xqz9k   1/1     Running   0          30s
+    ```
+  </Step>
+</Steps>
+
+## Alternative: create the OAuth secret manually
+
+If you prefer to manage the secret outside of Helm (for example, with a secrets manager), create the `operator-oauth` secret yourself before installing:
+
+```bash
+kubectl create namespace tailscale
+
+kubectl create secret generic operator-oauth \
+  --namespace=tailscale \
+  --from-literal=client_id=<CLIENT_ID> \
+  --from-literal=client_secret=<CLIENT_SECRET>
+```
+
+Then install without passing the OAuth values to Helm:
+
+```bash
+helm upgrade --install tailscale-operator tailscale/tailscale-operator \
+  --namespace=tailscale \
+  --wait
+```
+
+<Warning>
+  Do not commit OAuth credentials to source control. Use a secrets management solution such as Vault, External Secrets Operator, or your cloud provider's secrets manager.
+</Warning>
+
+## Helm chart values
+
+Key values you can configure at install time:
+
+| Value | Default | Description |
+| ----- | ------- | ----------- |
+| `oauth.clientId` | `""` | Tailscale OAuth client ID. |
+| `oauth.clientSecret` | `""` | Tailscale OAuth client secret. |
+| `operatorConfig.hostname` | `tailscale-operator` | MagicDNS hostname for the operator node. |
+| `operatorConfig.image.repository` | `docker.io/tailscale/k8s-operator` | Operator container image. |
+| `operatorConfig.image.tag` | Chart default | Operator image tag. |
+| `proxyConfig.image.repository` | `docker.io/tailscale/tailscale` | Proxy container image. |
+| `proxyConfig.image.tag` | Chart default | Proxy image tag. |
+| `proxyConfig.defaultTags` | `[tag:k8s]` | ACL tags applied to operator-managed proxy nodes. |
+
+To see all available values:
+
+```bash
+helm show values tailscale/tailscale-operator
+```
+
+## Upgrading
+
+```bash
+helm repo update
+helm upgrade tailscale-operator tailscale/tailscale-operator \
+  --namespace=tailscale \
+  --reuse-values \
+  --wait
+```
+
+## Uninstalling
+
+```bash
+helm uninstall tailscale-operator --namespace=tailscale
+```
+
+<Note>
+  Uninstalling the operator does not remove CRDs or Tailscale nodes from your tailnet. Remove proxy resources and CRDs manually if you want a complete cleanup.
+</Note>

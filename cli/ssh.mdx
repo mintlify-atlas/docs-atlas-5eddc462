@@ -1,0 +1,81 @@
+---
+title: "tailscale ssh"
+description: "SSH to a Tailscale machine using the tailscale ssh wrapper command"
+---
+
+## tailscale ssh
+
+An optional wrapper around the system `ssh` command for connecting to Tailscale SSH-enabled machines.
+
+```bash
+tailscale ssh [user@]<host> [args...]
+```
+
+<Note>
+Most users running Tailscale SSH will prefer to use their regular `ssh` client directly. The `tailscale ssh` wrapper is useful in specific situations described below — it is not required.
+</Note>
+
+### What the wrapper adds
+
+The `tailscale ssh` wrapper extends your system `ssh` command with three capabilities:
+
+1. **MagicDNS resolution** — resolves the destination hostname using MagicDNS even when `--accept-dns=false` is set on the client.
+
+2. **Userspace networking support** — works in userspace-networking mode by supplying a `ProxyCommand` that pipes the SSH connection through `tailscaled`.
+
+3. **Automatic host key verification** — checks the destination server's SSH host key against the node's SSH host key as advertised via the Tailscale coordination server, populating a Tailscale-managed `known_hosts` file automatically.
+
+### Prerequisites
+
+- A system `ssh` binary must be installed. `tailscale ssh` invokes it under the hood.
+- The destination node must have Tailscale SSH enabled (via `tailscale up --ssh` or `tailscale set --ssh`).
+- Both nodes must be part of the same tailnet, or the destination must be shared with your tailnet.
+
+<Warning>
+On macOS App Store and TestFlight builds, `tailscale ssh` is not available. Install the standalone variant from `pkgs.tailscale.com`, or use the regular `ssh` client instead.
+</Warning>
+
+### Arguments
+
+| Argument | Description |
+|---|---|
+| `[user@]<host>` | The target node. Can be a Tailscale IP, MagicDNS hostname (short name or FQDN), or a peer's IP address. |
+| `[args...]` | Additional arguments passed through to the underlying `ssh` command. |
+
+### Examples
+
+```bash
+# Connect as the current local user
+tailscale ssh my-server
+
+# Connect as a specific user
+tailscale ssh alice@my-server
+
+# Connect using a Tailscale IP
+tailscale ssh 100.64.0.5
+
+# Pass extra SSH flags (e.g. forward agent)
+tailscale ssh -A my-server
+```
+
+### How it works internally
+
+When `tailscale ssh` runs, it:
+
+1. Resolves the target hostname to a Tailscale peer from the local peer list or via DNS.
+2. Writes a `known_hosts` file to `~/.config/tailscale/ssh_known_hosts` with the SSH host keys advertised by all peers in the tailnet.
+3. Invokes the system `ssh` binary with:
+   - `UserKnownHostsFile` pointing to the Tailscale-managed `known_hosts` file
+   - `StrictHostKeyChecking yes`
+   - `UpdateHostKeys no`
+   - A `ProxyCommand` (on non-macOS) that routes the connection through `tailscaled` using `tailscale nc`
+
+### Using regular ssh instead
+
+You can use any standard SSH client with Tailscale SSH without the wrapper. MagicDNS typically makes hostname resolution work transparently:
+
+```bash
+ssh alice@my-server
+```
+
+If MagicDNS is not available or you need to bypass the host key check prompt, `tailscale ssh` is convenient because it pre-populates the `known_hosts` file from the coordination server.

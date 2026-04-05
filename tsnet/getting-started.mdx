@@ -1,0 +1,181 @@
+---
+title: 'Getting started with tsnet'
+description: 'Install tsnet and build your first tailnet-connected Go application in minutes.'
+keywords: ['tsnet', 'getting started', 'install', 'go', 'go get', 'auth key']
+---
+
+This guide walks you through installing tsnet, authenticating a node, and running a minimal HTTP server that is only reachable over your tailnet.
+
+## Prerequisites
+
+- Go 1.21 or later
+- A Tailscale account and an active tailnet
+- An auth key (or the `TS_AUTHKEY` environment variable set) — generate one at [login.tailscale.com/admin/settings/keys](https://login.tailscale.com/admin/settings/keys)
+
+<Info>
+  tsnet is part of the `tailscale.com` Go module. There is no separate package to install; `go get tailscale.com/tsnet` adds the dependency for you.
+</Info>
+
+## Setup
+
+<Steps>
+  <Step title="Create a Go module">
+    ```bash
+    mkdir my-tsnet-app && cd my-tsnet-app
+    go mod init example.com/my-tsnet-app
+    ```
+  </Step>
+
+  <Step title="Add the tsnet dependency">
+    ```bash
+    go get tailscale.com/tsnet
+    ```
+
+    This adds `tailscale.com` and its transitive dependencies to your `go.mod`.
+  </Step>
+
+  <Step title="Write your application">
+    Create `main.go`:
+
+    ```go main.go
+    package main
+
+    import (
+        "fmt"
+        "log"
+        "net/http"
+
+        "tailscale.com/tsnet"
+    )
+
+    func main() {
+        s := &tsnet.Server{
+            Hostname: "my-service",
+        }
+        defer s.Close()
+
+        ln, err := s.Listen("tcp", ":80")
+        if err != nil {
+            log.Fatal(err)
+        }
+        defer ln.Close()
+
+        log.Fatal(http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+            fmt.Fprintln(w, "Hello from tsnet!")
+        })))
+    }
+    ```
+  </Step>
+
+  <Step title="Set your auth key">
+    ```bash
+    export TS_AUTHKEY=tskey-auth-...
+    ```
+
+    Alternatively, set it in code via the `AuthKey` field on `tsnet.Server`. The field takes precedence over the environment variable.
+  </Step>
+
+  <Step title="Run the application">
+    ```bash
+    go run .
+    ```
+
+    On first run the server prints an auth URL if no auth key is found, or connects immediately when one is present. After joining your tailnet, the node appears in your admin console under the hostname you chose.
+  </Step>
+
+  <Step title="Reach the service from another tailnet node">
+    From any other machine on your tailnet:
+
+    ```bash
+    curl http://my-service
+    ```
+
+    You should receive `Hello from tsnet!`. The service is not reachable from outside the tailnet.
+  </Step>
+</Steps>
+
+## Authentication options
+
+tsnet supports several authentication methods. They are tried in order of precedence.
+
+<AccordionGroup>
+  <Accordion title="Auth key (recommended for automation)">
+    Generate a reusable or ephemeral auth key in the admin console. Set it via the `AuthKey` field or the `TS_AUTHKEY` (also accepted: `TS_AUTH_KEY`) environment variable.
+
+    ```go
+    s := &tsnet.Server{
+        Hostname: "my-service",
+        AuthKey:  os.Getenv("TS_AUTHKEY"),
+    }
+    ```
+
+    If the node already exists in the stored state, the auth key is not used on subsequent starts.
+  </Accordion>
+
+  <Accordion title="OAuth client secret">
+    Provide an OAuth client ID and secret. tsnet will generate a short-lived auth key automatically using your OAuth credentials.
+
+    ```go
+    s := &tsnet.Server{
+        Hostname:     "my-service",
+        ClientID:     os.Getenv("TS_CLIENT_ID"),
+        ClientSecret: os.Getenv("TS_CLIENT_SECRET"),
+    }
+    ```
+
+    Environment variable fallbacks: `TS_CLIENT_ID`, `TS_CLIENT_SECRET`.
+  </Accordion>
+
+  <Accordion title="Workload identity federation">
+    For cloud workloads, provide a `ClientID` and either an `IDToken` or an `Audience`. tsnet will exchange the identity token with the Tailscale coordination server.
+
+    ```go
+    s := &tsnet.Server{
+        Hostname: "my-service",
+        ClientID: os.Getenv("TS_CLIENT_ID"),
+        Audience: os.Getenv("TS_AUDIENCE"),
+    }
+    ```
+
+    Environment variable fallbacks: `TS_CLIENT_ID`, `TS_ID_TOKEN`, `TS_AUDIENCE`.
+  </Accordion>
+
+  <Accordion title="Interactive browser login">
+    If no auth key is configured and no stored state exists, tsnet prints a URL to the logger (default: `log.Printf`). Open it in a browser to authenticate. This is useful during local development but not suitable for production automation.
+  </Accordion>
+</AccordionGroup>
+
+## State directory
+
+tsnet persists node state (keys, peer information) to a directory. By default it chooses:
+
+```
+$XDG_CONFIG_HOME/tsnet-<binary-name>/   # Linux
+~/Library/Application Support/tsnet-<binary-name>/  # macOS
+```
+
+Override it with the `Dir` field:
+
+```go
+s := &tsnet.Server{
+    Hostname: "my-service",
+    Dir:      "/var/lib/my-service/tsnet-state",
+}
+```
+
+The directory must already exist or `Start` will create it. If you run multiple `tsnet.Server` instances in the same process, each needs a separate `Dir`.
+
+<Warning>
+  Do not share the same state directory between two `tsnet.Server` instances running concurrently. Each instance holds exclusive access to its state.
+</Warning>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Server API reference" icon="code" href="/tsnet/server-api">
+    Complete documentation for every field and method on `tsnet.Server`.
+  </Card>
+  <Card title="Examples" icon="book-open" href="/tsnet/examples">
+    HTTPS listeners, dialing peers, ephemeral nodes, and more.
+  </Card>
+</CardGroup>

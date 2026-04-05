@@ -1,0 +1,146 @@
+---
+title: "OAuth and SSO"
+description: "Authenticate to Tailscale using your existing identity provider, auth keys, or OAuth clients for programmatic access."
+keywords: ["oauth", "sso", "authentication", "identity provider", "auth keys", "google", "github", "okta", "azure", "saml", "oidc"]
+---
+
+Tailscale does not manage usernames or passwords. Instead, you authenticate using your existing identity provider (IdP). Every member of your tailnet signs in through the same IdP, so access control inherits your organization's existing identity management.
+
+## Supported identity providers
+
+<CardGroup cols={2}>
+  <Card title="Google Workspace" icon="google">
+    Sign in with a Google Workspace account. Domain-wide access control is handled through your Google Admin console.
+  </Card>
+  <Card title="GitHub" icon="github">
+    Sign in with a GitHub account or GitHub organization membership.
+  </Card>
+  <Card title="Microsoft / Entra ID" icon="microsoft">
+    Sign in with Azure Active Directory (now Microsoft Entra ID). Supports both personal and organizational accounts.
+  </Card>
+  <Card title="Okta" icon="lock">
+    Sign in via Okta. Assign Tailscale access through Okta application assignments.
+  </Card>
+</CardGroup>
+
+Tailscale also supports any provider that implements **SAML 2.0** or **OpenID Connect (OIDC)**. Configure a custom provider from the **Settings** page in the [Tailscale admin console](https://login.tailscale.com/admin/settings/general).
+
+## Two-factor authentication
+
+Tailscale does not implement its own 2FA. Two-factor authentication is enforced by your identity provider. If your IdP requires 2FA, users cannot complete Tailscale login without satisfying the 2FA challenge.
+
+<Tip>
+  Enable 2FA enforcement in your identity provider before adding members to your tailnet. Tailscale will inherit that requirement automatically.
+</Tip>
+
+## Auth keys
+
+Auth keys (pre-authentication keys) let you register new nodes without going through the interactive browser login flow. This is useful for servers, containers, CI runners, and any other headless devices.
+
+You generate auth keys from the **Keys** page in the [Tailscale admin console](https://login.tailscale.com/admin/settings/keys).
+
+### Key types
+
+<AccordionGroup>
+  <Accordion title="One-time keys">
+    A one-time key can only be used to register a single node. Once a node uses the key, it is invalidated. Use one-time keys when you want strict control over how many nodes a key can register.
+  </Accordion>
+  <Accordion title="Reusable keys">
+    A reusable key can register multiple nodes. These are useful for fleet deployments where many nodes use the same configuration.
+
+    <Warning>
+      Treat reusable keys like passwords. Anyone who obtains a reusable key can add nodes to your tailnet until the key is revoked.
+    </Warning>
+  </Accordion>
+  <Accordion title="Ephemeral keys">
+    An ephemeral key registers a node that is automatically removed from your tailnet when it goes offline. Use ephemeral keys for short-lived workloads like CI jobs and containers.
+
+    Enable the **Ephemeral** option when generating the key in the admin console.
+  </Accordion>
+</AccordionGroup>
+
+### Using an auth key
+
+Pass the key to `tailscale up` with the `--authkey` flag:
+
+```bash
+tailscale up --authkey=tskey-auth-<...>
+```
+
+You can also set the `TS_AUTHKEY` environment variable for headless environments:
+
+```bash
+export TS_AUTHKEY=tskey-auth-<...>
+tailscale up
+```
+
+### Auth keys and Network Lock
+
+If your tailnet has [Network Lock](/security/network-lock) enabled, auth keys must be signed before they can be used to register nodes. Run the following from a node with a trusted signing key:
+
+```bash
+tailscale lock sign tskey-auth-<...>
+```
+
+The command prints a modified key that includes the signature. Use the signed key (not the original) to register nodes.
+
+## OAuth clients
+
+OAuth clients give programmatic access to the Tailscale API without requiring a user to log in interactively. Use them for automation, CI/CD pipelines, and applications that manage tailnet resources on your behalf.
+
+You create OAuth clients from the **OAuth clients** page in the [Tailscale admin console](https://login.tailscale.com/admin/settings/oauth).
+
+### Client credentials
+
+When you create an OAuth client, Tailscale gives you:
+
+- **Client ID** — a public identifier for the client
+- **Client Secret** — a secret used to authenticate the client; only shown once at creation time
+
+Store the client secret securely. You cannot retrieve it after the initial creation.
+
+### Scopes
+
+OAuth clients are granted specific scopes that limit what they can do. Assign only the scopes your client needs.
+
+| Scope | Description |
+|---|---|
+| `devices:read` | List and view devices in the tailnet |
+| `devices:write` | Register, update, and delete devices |
+| `dns:read` | Read DNS configuration |
+| `dns:write` | Modify DNS configuration |
+| `routes:read` | Read subnet routes |
+| `routes:write` | Modify subnet routes |
+
+### Using an OAuth client with tsnet
+
+When embedding Tailscale in a Go application using `tsnet`, you can use an OAuth client secret to register the node automatically:
+
+```go
+srv := &tsnet.Server{
+    Hostname:     "my-service",
+    AuthKey:      os.Getenv("TS_AUTHKEY"), // use a pre-auth key or OAuth-derived token
+}
+```
+
+For fully automated node registration via the Tailscale API, exchange your OAuth client credentials for an access token using the standard OAuth 2.0 client credentials flow, then use the token to call the API.
+
+```bash
+# Obtain an access token
+curl -d "client_id=<client-id>&client_secret=<client-secret>&grant_type=client_credentials" \
+  https://api.tailscale.com/api/v2/oauth/token
+```
+
+<Note>
+  OAuth access tokens are short-lived. Your application should refresh them before they expire using the same client credentials exchange.
+</Note>
+
+## Summary
+
+| Method | Best for |
+|---|---|
+| Interactive SSO login | Human users signing in from a device |
+| One-time auth key | Registering a single server or container |
+| Reusable auth key | Fleet deployments with many identical nodes |
+| Ephemeral auth key | Short-lived workloads (CI, containers) |
+| OAuth client | Programmatic API access and automation |

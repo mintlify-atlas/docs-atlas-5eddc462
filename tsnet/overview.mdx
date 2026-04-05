@@ -1,0 +1,77 @@
+---
+title: 'tsnet overview'
+description: 'Embed Tailscale as a library in your Go application — no separate daemon required.'
+keywords: ['tsnet', 'go', 'library', 'embedded', 'tailscale', 'sdk']
+---
+
+tsnet is a Go library that lets you embed Tailscale directly into your application. Instead of requiring a separately installed `tailscaled` daemon, your application becomes a first-class node on your tailnet. It handles WireGuard key management, peer discovery, and all networking — your code just calls `Listen` and `Dial`.
+
+<Info>
+  tsnet is part of the `tailscale.com` Go module. Import it as `tailscale.com/tsnet`.
+</Info>
+
+## How it works
+
+When your application creates a `tsnet.Server` and calls `Start` (or any `Listen`/`Dial` method, which call `Start` implicitly), the library:
+
+1. Reads or creates a WireGuard private key in the state directory.
+2. Authenticates to the Tailscale coordination server using an auth key, OAuth client secret, or workload identity.
+3. Establishes encrypted WireGuard tunnels to peers.
+4. Exposes standard Go `net.Listener` and `net.Conn` interfaces that speak directly over the tailnet.
+
+From the perspective of the rest of your tailnet, the tsnet process looks like any other Tailscale node — it appears in the admin console, respects ACL policy, and can be managed with `tailscale` CLI commands from other machines.
+
+## When to use tsnet
+
+<CardGroup cols={2}>
+  <Card title="Internal microservices" icon="server">
+    Expose a service only to your tailnet with zero firewall rules. Peers authenticate automatically; no additional auth layer needed.
+  </Card>
+  <Card title="Internal tools and dashboards" icon="chart-bar">
+    Ship an admin panel that is reachable only by tailnet members — no VPN client setup required for users who already have Tailscale.
+  </Card>
+  <Card title="Automated agents and bots" icon="robot">
+    Run CI/CD runners, build agents, or background workers that can securely reach any tailnet resource without a sidecar process.
+  </Card>
+  <Card title="Ephemeral compute" icon="zap">
+    Spin up short-lived nodes (set `Ephemeral: true`) for test environments or batch jobs; they disappear automatically after the process exits.
+  </Card>
+</CardGroup>
+
+## Key type: `tsnet.Server`
+
+The central type is `tsnet.Server`. It represents a single Tailscale node embedded in your process. All exported fields may be set freely until the first method call.
+
+```go
+s := &tsnet.Server{
+    Hostname: "my-service",
+    AuthKey:  os.Getenv("TS_AUTHKEY"),
+}
+defer s.Close()
+```
+
+A single binary can create multiple `Server` instances, each appearing as a separate node on the tailnet, as long as each uses a distinct `Dir` and `Hostname`.
+
+## Comparison with running `tailscaled`
+
+| | tsnet | tailscaled |
+|---|---|---|
+| Separate process required | No | Yes |
+| Root / system privileges | No | Usually yes |
+| State directory | Configurable | System path |
+| Multiple nodes per host | Yes, per `Server` | One per daemon |
+| Standard `net` interfaces | Yes | Via SOCKS5 / localapi |
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Getting started" icon="rocket" href="/tsnet/getting-started">
+    Install tsnet and run your first tailnet-connected Go program.
+  </Card>
+  <Card title="Server API reference" icon="code" href="/tsnet/server-api">
+    Every field and method on `tsnet.Server`, with full signatures.
+  </Card>
+  <Card title="Examples" icon="book-open" href="/tsnet/examples">
+    Copy-pasteable examples for common tsnet patterns.
+  </Card>
+</CardGroup>

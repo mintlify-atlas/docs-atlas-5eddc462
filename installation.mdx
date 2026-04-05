@@ -1,0 +1,313 @@
+---
+title: "Installation"
+description: "Install Tailscale on Linux, macOS, Windows, Docker, mobile, and from source"
+---
+
+Tailscale provides packages and apps for all major platforms. Choose your platform below.
+
+<Tabs>
+  <Tab title="Linux">
+    ## One-line install
+
+    The fastest way to install Tailscale on any supported Linux distribution is the official install script:
+
+    ```bash
+    curl -fsSL https://tailscale.com/install.sh | sh
+    ```
+
+    The script detects your distribution, adds the Tailscale package repository, installs the package, and enables the `tailscaled` systemd service.
+
+    ## Package managers
+
+    If you prefer to manage the repository yourself, packages are available at [pkgs.tailscale.com](https://pkgs.tailscale.com) for all major distributions.
+
+    <CodeGroup>
+
+    ```bash apt (Debian/Ubuntu)
+    curl -fsSL https://pkgs.tailscale.com/stable/debian/bookworm.noarmor.gpg \
+      | sudo tee /usr/share/keyrings/tailscale-archive-keyring.gpg >/dev/null
+
+    curl -fsSL https://pkgs.tailscale.com/stable/debian/bookworm.tailscale-keyring.list \
+      | sudo tee /etc/apt/sources.list.d/tailscale.list
+
+    sudo apt-get update && sudo apt-get install tailscale
+    ```
+
+    ```bash yum/dnf (RHEL/Fedora/CentOS)
+    sudo dnf config-manager --add-repo \
+      https://pkgs.tailscale.com/stable/rhel/9/tailscale.repo
+
+    sudo dnf install tailscale
+    ```
+
+    ```bash zypper (openSUSE)
+    sudo zypper ar -g -r \
+      https://pkgs.tailscale.com/stable/opensuse/tumbleweed/tailscale.repo
+
+    sudo zypper in tailscale
+    ```
+
+    </CodeGroup>
+
+    <Note>
+      Replace the distribution codename (e.g., `bookworm`, `rhel/9`) with the one matching your system. Check [pkgs.tailscale.com](https://pkgs.tailscale.com) for the full list of supported distributions and versions.
+    </Note>
+
+    ## The tailscaled service
+
+    The `tailscaled` daemon is installed as a systemd service. After installation, enable and start it:
+
+    ```bash
+    sudo systemctl enable --now tailscaled
+    ```
+
+    The service reads its default configuration from `/etc/default/tailscaled` (on Debian-based systems) or `/etc/sysconfig/tailscaled` (on Red Hat-based systems). You can set environment variables like `PORT` to control the WireGuard listen port:
+
+    ```bash
+    # /etc/default/tailscaled
+    PORT=41641
+    FLAGS=""
+    ```
+
+    The state file is stored at `/var/lib/tailscale/tailscaled.state` by default.
+
+    ## After installing
+
+    Authenticate your device:
+
+    ```bash
+    sudo tailscale up
+    ```
+
+    Verify the connection:
+
+    ```bash
+    tailscale status
+    ```
+  </Tab>
+
+  <Tab title="macOS">
+    ## App download
+
+    Download the Tailscale app for macOS from [tailscale.com/download](https://tailscale.com/download).
+
+    Tailscale is also available on the **Mac App Store**. The App Store version and the direct download are functionally equivalent for most use cases.
+
+    <Warning>
+      The Mac App Store version runs in a sandbox and uses a system network extension. The direct download version uses the same mechanism. If your organization uses MDM, check the [macOS variants guide](https://tailscale.com/kb/1065/macos-variants/) for details on managed deployments.
+    </Warning>
+
+    ## Installation steps
+
+    <Steps>
+      <Step title="Download and open the app">
+        Download `Tailscale.dmg` from [tailscale.com/download](https://tailscale.com/download), open the DMG, and drag Tailscale to your Applications folder.
+      </Step>
+      <Step title="Launch Tailscale">
+        Open Tailscale from **Applications** or use Spotlight (`Cmd+Space`, type `Tailscale`). The Tailscale icon appears in the menu bar.
+      </Step>
+      <Step title="Sign in">
+        Click the menu bar icon and select **Log in**. Your browser opens the authentication page. Sign in with your identity provider.
+      </Step>
+      <Step title="Approve the network extension">
+        macOS may prompt you to allow the Tailscale network extension in **System Settings → Privacy & Security**. Click **Allow** to proceed.
+      </Step>
+    </Steps>
+
+    ## CLI on macOS
+
+    The `tailscale` CLI is bundled with the macOS app. Add it to your PATH:
+
+    ```bash
+    export PATH="$PATH:/Applications/Tailscale.app/Contents/MacOS"
+    ```
+
+    Add this line to your shell profile (`~/.zshrc` or `~/.bash_profile`) to make it permanent.
+  </Tab>
+
+  <Tab title="Windows">
+    ## Installer download
+
+    Download the Windows installer from [tailscale.com/download](https://tailscale.com/download). Run the `.msi` or `.exe` installer and follow the prompts.
+
+    Tailscale starts automatically after installation and places an icon in the system tray.
+
+    ## Installation steps
+
+    <Steps>
+      <Step title="Download the installer">
+        Go to [tailscale.com/download](https://tailscale.com/download) and download the Windows installer.
+      </Step>
+      <Step title="Run the installer">
+        Double-click the downloaded file and follow the installation wizard. Administrator privileges are required.
+      </Step>
+      <Step title="Sign in">
+        After installation, Tailscale starts automatically. Click the system tray icon and select **Log in**. Your browser opens the authentication page.
+      </Step>
+    </Steps>
+
+    ## CLI on Windows
+
+    The `tailscale.exe` CLI is available in:
+
+    ```text
+    C:\Program Files\Tailscale\tailscale.exe
+    ```
+
+    Run commands from an elevated (administrator) Command Prompt or PowerShell, or add the directory to your system `PATH`.
+
+    ## Chocolatey
+
+    Tailscale is also available via Chocolatey:
+
+    ```powershell
+    choco install tailscale
+    ```
+
+    The Chocolatey package is maintained at [github.com/tailscale/tailscale-chocolatey](https://github.com/tailscale/tailscale-chocolatey).
+  </Tab>
+
+  <Tab title="Docker">
+    ## Official Docker image
+
+    Tailscale publishes an official container image at `ghcr.io/tailscale/tailscale`.
+
+    ```bash
+    docker pull ghcr.io/tailscale/tailscale:latest
+    ```
+
+    ## Running Tailscale in a container
+
+    The container requires a pre-authenticated auth key. Generate one in the [Tailscale admin console](https://login.tailscale.com/admin/settings/keys) under **Settings → Keys**.
+
+    ```bash
+    docker run -d \
+      --name tailscale \
+      --cap-add NET_ADMIN \
+      --cap-add SYS_MODULE \
+      -v /dev/net/tun:/dev/net/tun \
+      -v tailscale-state:/var/lib/tailscale \
+      -e TS_AUTHKEY=tskey-auth-xxxxxx \
+      -e TS_STATE_DIR=/var/lib/tailscale \
+      ghcr.io/tailscale/tailscale:latest
+    ```
+
+    ## Docker Compose example
+
+    ```yaml
+    services:
+      tailscale:
+        image: ghcr.io/tailscale/tailscale:latest
+        container_name: tailscale
+        cap_add:
+          - NET_ADMIN
+          - SYS_MODULE
+        devices:
+          - /dev/net/tun
+        volumes:
+          - tailscale-state:/var/lib/tailscale
+        environment:
+          - TS_AUTHKEY=tskey-auth-xxxxxx
+          - TS_STATE_DIR=/var/lib/tailscale
+          - TS_HOSTNAME=my-container
+        restart: unless-stopped
+
+    volumes:
+      tailscale-state:
+    ```
+
+    <Info>
+      Set `TS_EXTRA_ARGS=--advertise-tags=tag:container` to apply ACL tags automatically on first authentication. See the [Docker deployment guide](/deployment/docker) for subnet routing and sidecar patterns.
+    </Info>
+  </Tab>
+
+  <Tab title="iOS / Android">
+    ## iOS
+
+    Install Tailscale from the **App Store**:
+
+    1. Open the App Store and search for **Tailscale**.
+    2. Tap **Get** to install.
+    3. Open the app and tap **Sign in**.
+    4. Authenticate with your identity provider.
+    5. When prompted, allow Tailscale to add a VPN configuration.
+
+    ## Android
+
+    Install Tailscale from **Google Play**:
+
+    1. Open Google Play and search for **Tailscale**.
+    2. Tap **Install**.
+    3. Open the app and tap **Sign in**.
+    4. Authenticate with your identity provider.
+
+    <Note>
+      The iOS and Android apps use the same core Tailscale code from the [open source repository](https://github.com/tailscale/tailscale). The mobile GUI code is separate and not open source.
+    </Note>
+  </Tab>
+
+  <Tab title="From source">
+    ## Prerequisites
+
+    Building Tailscale from source requires the latest Go release (currently **Go 1.26**). Check the current requirement in the repository's [README](https://github.com/tailscale/tailscale).
+
+    ## Install with go install
+
+    For development or personal use, install both binaries with:
+
+    ```bash
+    go install tailscale.com/cmd/tailscale{,d}@latest
+    ```
+
+    This installs `tailscale` and `tailscaled` into `$GOPATH/bin` (typically `~/go/bin`).
+
+    ## Build for distribution
+
+    If you are packaging Tailscale for a distribution, use the `build_dist.sh` script instead. It embeds commit IDs and version information into the binaries, which is required for useful bug reports:
+
+    ```bash
+    git clone https://github.com/tailscale/tailscale.git
+    cd tailscale
+
+    ./build_dist.sh tailscale.com/cmd/tailscale
+    ./build_dist.sh tailscale.com/cmd/tailscaled
+    ```
+
+    The compiled binaries are written to the current directory.
+
+    <Warning>
+      Do not use `go build` directly for packaged distributions — the resulting binaries omit version information that is critical for diagnosing issues. Use `build_dist.sh` or replicate its behavior in your packaging scripts.
+    </Warning>
+
+    ## Running after building from source
+
+    Copy the binaries to a location in your `PATH`:
+
+    ```bash
+    sudo cp tailscale tailscaled /usr/local/bin/
+    ```
+
+    Create a systemd service unit or start `tailscaled` manually:
+
+    ```bash
+    sudo tailscaled &
+    sudo tailscale up
+    ```
+  </Tab>
+</Tabs>
+
+## After installation
+
+Once Tailscale is installed and running on a device, authenticate it with:
+
+```bash
+tailscale up
+```
+
+Then verify it appears in your tailnet:
+
+```bash
+tailscale status
+```
+
+For next steps, see the [Quickstart guide](/quickstart) or the [CLI reference](/cli/overview).

@@ -1,0 +1,102 @@
+---
+title: 'Local API overview'
+description: 'The local API is a Unix socket HTTP API served by tailscaled. It is used by the tailscale CLI, the tsnet LocalClient, and any application that needs to interact with the local Tailscale daemon.'
+keywords: ['localapi', 'tailscaled', 'unix socket', 'local client', 'go client']
+---
+
+The local API (LocalAPI) is an HTTP API served by `tailscaled` over a Unix domain socket. It is the primary way for local processes — including the `tailscale` CLI, GUI clients, and your own applications — to query and control the running Tailscale daemon.
+
+## Socket path
+
+The socket path is platform-specific:
+
+| Platform | Default socket path |
+| -------- | ------------------- |
+| Linux | `/var/run/tailscale/tailscaled.sock` |
+| macOS | `~/Library/Tailscale/tailscaled.sock` |
+| Windows | Named pipe `\\.\pipe\tailscaled` |
+
+## Base URL
+
+All endpoints are served under the `/localapi/v0/` prefix. When making requests directly against the socket, use the pseudo-hostname `local-tailscaled.sock`:
+
+```
+http://local-tailscaled.sock/localapi/v0/
+```
+
+## Authentication
+
+Access to the local API is controlled by Unix peer credentials. The socket requires the caller to be either `root` or the designated operator user. On macOS, an additional authentication token may be required by the platform.
+
+<Note>
+  The local API is not intended to be exposed over the network. It is strictly a local interface for processes running on the same machine as `tailscaled`.
+</Note>
+
+## Making requests with curl
+
+You can interact with the local API directly using `curl` and the `--unix-socket` flag:
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  http://local-tailscaled.sock/localapi/v0/status
+```
+
+On macOS, use the platform socket path:
+
+```bash
+curl --unix-socket "$HOME/Library/Tailscale/tailscaled.sock" \
+  http://local-tailscaled.sock/localapi/v0/status
+```
+
+## Go client
+
+The `tailscale.com/client/local` package provides a high-level Go client for the local API. Its zero value is ready to use and connects to the platform's default socket automatically.
+
+```go
+import "tailscale.com/client/local"
+
+func main() {
+    lc := &local.Client{}
+
+    ctx := context.Background()
+    status, err := lc.Status(ctx)
+    if err != nil {
+        log.Fatal(err)
+    }
+    fmt.Println("Node:", status.Self.DNSName)
+}
+```
+
+You can customize the socket path or provide your own dialer:
+
+```go
+lc := &local.Client{
+    Socket: "/custom/path/to/tailscaled.sock",
+}
+```
+
+### Key `Client` fields
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `Socket` | `string` | Path to the Unix socket. Defaults to the platform default if empty. |
+| `Dial` | `func(ctx, network, addr) (net.Conn, error)` | Custom dialer. Overrides socket-based dialing when set. |
+| `Transport` | `http.RoundTripper` | Custom HTTP transport. Used primarily in tests. |
+| `UseSocketOnly` | `bool` | Disables fallback mechanisms (relevant on macOS). |
+
+## Related packages
+
+<CardGroup cols={2}>
+  <Card title="local/serve.go" icon="server">
+    Methods for reading and updating the Tailscale Serve configuration.
+  </Card>
+  <Card title="local/cert.go" icon="lock">
+    Methods for managing TLS certificates via the local API.
+  </Card>
+  <Card title="local/tailnetlock.go" icon="shield">
+    Methods for interacting with tailnet lock (network lock) state.
+  </Card>
+  <Card title="local/syspolicy.go" icon="settings">
+    Methods for reading system policy settings.
+  </Card>
+</CardGroup>

@@ -1,0 +1,129 @@
+---
+title: "Exit nodes"
+description: "Route all of your internet traffic through another node on your tailnet, useful for privacy, location-specific access, or unified egress."
+keywords: ["exit node", "vpn", "egress", "route traffic", "lan access", "advertise exit node"]
+---
+
+An exit node is a tailnet node that routes all outbound internet traffic on behalf of other nodes. When you use an exit node, your internet traffic exits to the public internet from that node's IP address instead of your own.
+
+Common use cases include:
+
+- Routing traffic through a cloud VM to access region-restricted services
+- Providing consistent egress from a known IP address for all tailnet members
+- Protecting traffic on untrusted networks by routing it through a trusted node
+
+## Advertise a node as an exit node
+
+On the node you want to act as the exit point, run:
+
+```bash
+tailscale up --advertise-exit-node
+```
+
+Or, if the node is already connected:
+
+```bash
+tailscale set --advertise-exit-node
+```
+
+<Note>
+After advertising, you must also approve the exit node in the [Tailscale admin console](https://login.tailscale.com/admin/machines) unless your ACL policy grants auto-approval. Look for the **Exit node** toggle on the machine detail page.
+</Note>
+
+### Enable IP forwarding (Linux)
+
+On Linux, the operating system must be configured to forward IP packets. Enable it with:
+
+```bash
+# For the current session
+echo 'net.ipv4.ip_forward = 1' | sudo tee -a /etc/sysctl.d/99-tailscale.conf
+echo 'net.ipv6.conf.all.forwarding = 1' | sudo tee -a /etc/sysctl.d/99-tailscale.conf
+sudo sysctl -p /etc/sysctl.d/99-tailscale.conf
+```
+
+## Use an exit node
+
+On the node that should route its traffic through the exit node, run:
+
+```bash
+# By hostname
+tailscale up --exit-node=my-exit-server
+
+# By Tailscale IP
+tailscale up --exit-node=100.x.y.z
+
+# Using tailscale set (node already connected)
+tailscale set --exit-node=my-exit-server
+```
+
+To stop using an exit node:
+
+```bash
+tailscale set --exit-node=
+```
+
+## Allow local LAN access
+
+By default, when using an exit node all traffic — including to your local network — is routed through the exit node. Use `--exit-node-allow-lan-access` to keep local LAN traffic direct:
+
+```bash
+tailscale set --exit-node=my-exit-server --exit-node-allow-lan-access
+```
+
+This is useful when you need to access printers, NAS devices, or other local resources while your internet traffic routes through the exit node.
+
+## List available exit nodes
+
+```bash
+tailscale exit-node list
+```
+
+The output shows each exit node's IP address, hostname, country, city, and status:
+
+```
+ IP             HOSTNAME          COUNTRY        CITY        STATUS
+ 100.64.0.1     my-exit-server    -              -           -
+ 198.51.100.1   nyc-exit          United States  New York    -
+```
+
+Filter by country:
+
+```bash
+tailscale exit-node list --filter="United States"
+```
+
+## Get a suggested exit node
+
+Tailscale can recommend the best available exit node based on latency:
+
+```bash
+tailscale exit-node suggest
+```
+
+If a suggestion is available, the command prints the recommended node and the command to use it:
+
+```
+Suggested exit node: nyc-exit
+To accept this suggestion, use `tailscale set --exit-node=nyc-exit`.
+```
+
+## Managed exit nodes (Mullvad)
+
+Tailscale integrates with Mullvad VPN to provide a catalogue of exit nodes in many countries. These appear in `tailscale exit-node list` alongside your own nodes and can be selected in the same way.
+
+<Tip>
+Mullvad exit nodes are available on plans that include the feature. Check your plan details in the admin console.
+</Tip>
+
+## Reference
+
+| Flag / command | Description |
+|---|---|
+| `tailscale up --advertise-exit-node` | Advertise the current node as an exit node |
+| `tailscale set --advertise-exit-node` | Enable exit node advertising on a connected node |
+| `tailscale set --exit-node=<name\|IP>` | Use the specified exit node |
+| `tailscale set --exit-node=` | Stop using any exit node |
+| `tailscale set --exit-node-allow-lan-access` | Allow direct LAN access while using an exit node |
+| `tailscale exit-node list` | List all available exit nodes |
+| `tailscale exit-node list --filter=<country>` | Filter exit nodes by country name |
+| `tailscale exit-node suggest` | Get a recommended exit node |

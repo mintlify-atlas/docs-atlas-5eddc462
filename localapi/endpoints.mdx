@@ -1,0 +1,262 @@
+---
+title: 'Local API endpoints'
+description: 'Key HTTP endpoints exposed by tailscaled over the local Unix socket API.'
+keywords: ['localapi', 'endpoints', 'tailscaled', 'status', 'prefs', 'serve-config', 'whois', 'ping', 'metrics']
+---
+
+All endpoints are served at `http://local-tailscaled.sock/localapi/v0/<name>` over the Unix domain socket at `/var/run/tailscale/tailscaled.sock` (Linux) or `~/Library/Tailscale/tailscaled.sock` (macOS).
+
+The examples below use the Linux socket path. Replace it with the macOS path if needed.
+
+<Note>
+  Endpoints are registered in `ipn/localapi/localapi.go`. Some endpoints are only available when the binary is built with certain feature flags (for example, `HasDebug`, `HasServe`).
+</Note>
+
+## Status
+
+### `GET /localapi/v0/status`
+
+Returns the current status of the local Tailscale node, including self information and the list of known peers.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  http://local-tailscaled.sock/localapi/v0/status
+```
+
+**Response fields (selected):**
+
+| Field | Description |
+| ----- | ----------- |
+| `Self` | Information about this node (IP, hostname, capabilities). |
+| `Peers` | Map of peer node keys to their status. |
+| `BackendState` | Current daemon state (e.g. `Running`, `NeedsLogin`). |
+| `TailscaleIPs` | The node's Tailscale IP addresses. |
+
+## Peer identification
+
+### `GET /localapi/v0/whois?addr=<ip:port>`
+
+Identifies which tailnet peer owns a given IP address and port. Useful for services that want to authenticate incoming connections by Tailscale identity.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  "http://local-tailscaled.sock/localapi/v0/whois?addr=100.64.0.1:1234"
+```
+
+The response includes the peer's node information and any associated user profile.
+
+## Preferences
+
+### `GET /localapi/v0/prefs`
+
+Returns the current node preferences.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  http://local-tailscaled.sock/localapi/v0/prefs
+```
+
+### `POST /localapi/v0/prefs`
+
+Updates node preferences. Send a JSON body with the fields you want to change. Unset fields are left unchanged.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  -X POST \
+  -H "Content-Type: application/json" \
+  -d '{"WantRunning": true, "RouteAll": false}' \
+  http://local-tailscaled.sock/localapi/v0/prefs
+```
+
+### `POST /localapi/v0/check-prefs`
+
+Validates a set of preferences without applying them. Returns any errors that would occur if the preferences were applied.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  -X POST \
+  -H "Content-Type: application/json" \
+  -d '{"WantRunning": true}' \
+  http://local-tailscaled.sock/localapi/v0/check-prefs
+```
+
+## Serve configuration
+
+### `GET /localapi/v0/serve-config`
+
+Returns the current Tailscale Serve configuration, which controls what services are exposed to the tailnet.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  http://local-tailscaled.sock/localapi/v0/serve-config
+```
+
+### `POST /localapi/v0/serve-config`
+
+Replaces the serve configuration entirely. Send a JSON body matching the `ServeConfig` type.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  -X POST \
+  -H "Content-Type: application/json" \
+  -d '{"TCP": {"443": {"HTTPS": true}}, "Web": {"${TS_CERT_DOMAIN}:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:3000"}}}}}' \
+  http://local-tailscaled.sock/localapi/v0/serve-config
+```
+
+<Warning>
+  `POST /localapi/v0/serve-config` replaces the entire configuration. Read the current config first if you intend to make incremental changes.
+</Warning>
+
+## Metrics
+
+### `GET /localapi/v0/metrics`
+
+Returns internal client metrics in Prometheus text format. Available when the binary is built with `HasClientMetrics` or `HasDebug`.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  http://local-tailscaled.sock/localapi/v0/metrics
+```
+
+### `GET /localapi/v0/usermetrics`
+
+Returns user-facing metrics in Prometheus text format. Available when the binary is built with `HasUserMetrics`.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  http://local-tailscaled.sock/localapi/v0/usermetrics
+```
+
+## Network diagnostics
+
+### `GET /localapi/v0/netcheck`
+
+Runs a network conditions check and returns information about NAT type, DERP latency, and UDP availability. This is the same check run by `tailscale netcheck`.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  http://local-tailscaled.sock/localapi/v0/netcheck
+```
+
+### `GET /localapi/v0/ping?ip=<addr>`
+
+Pings a peer by Tailscale IP address. Returns round-trip time, the path taken (direct or via DERP relay), and the peer's public key.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  "http://local-tailscaled.sock/localapi/v0/ping?ip=100.64.0.2"
+```
+
+Query parameters:
+
+| Parameter | Description |
+| --------- | ----------- |
+| `ip` | The Tailscale IP address of the peer to ping. Required. |
+| `type` | Ping type: `disco` (default), `tsmp`, or `icmp`. |
+
+## Authentication and session
+
+### `POST /localapi/v0/login-interactive`
+
+Initiates an interactive login flow. Returns a URL that the user should open in a browser to authenticate.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  -X POST \
+  http://local-tailscaled.sock/localapi/v0/login-interactive
+```
+
+### `POST /localapi/v0/logout`
+
+Logs the node out of the tailnet.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  -X POST \
+  http://local-tailscaled.sock/localapi/v0/logout
+```
+
+### `POST /localapi/v0/start`
+
+Starts the Tailscale daemon with the given options. Equivalent to `tailscale up`.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  -X POST \
+  -H "Content-Type: application/json" \
+  -d '{"Prefs": {"WantRunning": true}}' \
+  http://local-tailscaled.sock/localapi/v0/start
+```
+
+## Miscellaneous
+
+### `GET /localapi/v0/derpmap`
+
+Returns the current DERP server map used by the node.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  http://local-tailscaled.sock/localapi/v0/derpmap
+```
+
+### `POST /localapi/v0/reload-config`
+
+Reloads configuration from disk without restarting the daemon.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  -X POST \
+  http://local-tailscaled.sock/localapi/v0/reload-config
+```
+
+### `POST /localapi/v0/set-expiry-sooner`
+
+Requests a shorter key expiry time for the current node, up to the value specified in the request body.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  -X POST \
+  -H "Content-Type: application/json" \
+  -d '"2024-12-31T00:00:00Z"' \
+  http://local-tailscaled.sock/localapi/v0/set-expiry-sooner
+```
+
+### `GET /localapi/v0/goroutines`
+
+Returns a goroutine dump of the running `tailscaled` process. Useful for debugging hangs.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  http://local-tailscaled.sock/localapi/v0/goroutines
+```
+
+### `GET /localapi/v0/profiles/`
+
+Prefix-matched endpoint for managing multiple login profiles. Lists, creates, switches, and deletes profiles.
+
+```bash
+curl --unix-socket /var/run/tailscale/tailscaled.sock \
+  http://local-tailscaled.sock/localapi/v0/profiles/
+```
+
+## Endpoint summary
+
+| Endpoint | Methods | Description |
+| -------- | ------- | ----------- |
+| `/localapi/v0/status` | GET | Node and peer status |
+| `/localapi/v0/whois` | GET | Identify peer by IP:port |
+| `/localapi/v0/prefs` | GET, POST | Read or update preferences |
+| `/localapi/v0/check-prefs` | POST | Validate preferences without applying |
+| `/localapi/v0/serve-config` | GET, POST | Read or replace serve configuration |
+| `/localapi/v0/metrics` | GET | Internal Prometheus metrics |
+| `/localapi/v0/usermetrics` | GET | User-facing Prometheus metrics |
+| `/localapi/v0/netcheck` | GET | Network conditions check |
+| `/localapi/v0/ping` | GET | Ping a peer by Tailscale IP |
+| `/localapi/v0/login-interactive` | POST | Start interactive login |
+| `/localapi/v0/logout` | POST | Log out of tailnet |
+| `/localapi/v0/start` | POST | Start daemon / tailscale up |
+| `/localapi/v0/derpmap` | GET | Current DERP server map |
+| `/localapi/v0/reload-config` | POST | Reload config from disk |
+| `/localapi/v0/set-expiry-sooner` | POST | Request shorter key expiry |
+| `/localapi/v0/goroutines` | GET | Goroutine dump |
+| `/localapi/v0/profiles/` | GET, POST, DELETE | Manage login profiles |

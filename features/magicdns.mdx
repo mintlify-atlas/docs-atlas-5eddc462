@@ -1,0 +1,150 @@
+---
+title: "MagicDNS"
+description: "Automatically resolve hostnames for every node on your tailnet without editing hosts files or configuring DNS servers."
+keywords: ["magicdns", "dns", "hostname", "split dns", "resolver", "tailnet name", "ts.net"]
+---
+
+MagicDNS gives every node on your tailnet a stable, human-readable DNS name. Instead of memorising Tailscale IP addresses like `100.64.0.2`, you can connect to nodes by name: `my-server.tailnet-name.ts.net` or simply `my-server`.
+
+When MagicDNS is enabled, Tailscale configures your device's DNS resolver to handle queries for nodes in your tailnet, routing them to the built-in Tailscale DNS forwarder at `100.100.100.100`.
+
+## How hostnames are assigned
+
+Every node gets a DNS name based on its machine name and your tailnet's name:
+
+```
+<machine-name>.<tailnet-name>.ts.net
+```
+
+For example, if your tailnet is `example.ts.net` and your machine is named `dev-laptop`, its full DNS name is:
+
+```
+dev-laptop.example.ts.net
+```
+
+With MagicDNS enabled, you can use just the short name `dev-laptop` when connecting from within your tailnet.
+
+## Enable MagicDNS
+
+MagicDNS is controlled per tailnet in the admin console:
+
+<Steps>
+  <Step title="Open DNS settings">
+    Go to the [DNS settings page](https://login.tailscale.com/admin/dns) in the Tailscale admin console.
+  </Step>
+  <Step title="Enable MagicDNS">
+    Toggle **MagicDNS** on. All nodes in your tailnet immediately gain DNS names.
+  </Step>
+  <Step title="Verify on a node">
+    On any connected node, check that MagicDNS is active:
+
+    ```bash
+    tailscale dns status
+    ```
+
+    Look for `MagicDNS: enabled` in the output.
+  </Step>
+</Steps>
+
+## Accept Tailscale DNS on a node
+
+Each device can independently choose whether to use Tailscale as its DNS resolver. To enable Tailscale DNS acceptance on a node:
+
+```bash
+tailscale set --accept-dns=true
+```
+
+To stop using Tailscale DNS and revert to the system resolver:
+
+```bash
+tailscale set --accept-dns=false
+```
+
+<Note>
+When `--accept-dns=false`, MagicDNS hostname resolution will not work on that node. You can still use the `tailscale ssh` wrapper, which resolves hostnames through Tailscale regardless of this setting.
+</Note>
+
+## Custom DNS servers
+
+You can configure your tailnet to use specific upstream DNS resolvers for all nodes. This is set in the admin console under **DNS > Nameservers**.
+
+When custom resolvers are configured, Tailscale forwards non-tailnet DNS queries to those servers instead of the node's system resolver.
+
+## Split DNS
+
+Split DNS routes queries for specific domains to particular DNS servers, while all other queries go to the default resolver. This is commonly used to resolve internal corporate hostnames.
+
+Configure split DNS routes in the admin console under **DNS > Split DNS**. For example, routing `corp.example.com` to an internal resolver at `10.0.0.53` sends all `*.corp.example.com` queries to that server while other queries are unaffected.
+
+<Tip>
+Split DNS is useful when your organization has internal services with names that only resolve on your private network. Combined with Tailscale, team members can resolve internal hostnames from anywhere.
+</Tip>
+
+## Diagnose DNS configuration
+
+### Check current DNS status
+
+```bash
+tailscale dns status
+```
+
+This prints:
+
+- Whether Tailscale DNS is enabled on this device
+- The MagicDNS suffix and your node's DNS name
+- Configured resolvers (in preference order)
+- Split DNS routes
+- The system DNS configuration Tailscale is aware of
+
+For detailed debugging output including fallback resolvers, nameservers, and extra records:
+
+```bash
+tailscale dns status --all
+```
+
+Output as JSON:
+
+```bash
+tailscale dns status --json
+```
+
+### Resolve a hostname
+
+Perform a DNS query through the Tailscale internal resolver (`100.100.100.100`):
+
+```bash
+# Query an A record (default)
+tailscale dns query my-server.example.ts.net
+
+# Query a specific record type
+tailscale dns query my-server.example.ts.net AAAA
+
+# Output as JSON
+tailscale dns query my-server.example.ts.net --json
+```
+
+The output shows the resolver used, the response code, and the answer records:
+
+```
+DNS query for "my-server.example.ts.net" (A) using internal resolver:
+
+Forwarding to resolver: 100.100.100.100
+
+Response code: Success
+
+Name                         TTL   Class  Type  Body
+----                         ---   -----  ----  ----
+my-server.example.ts.net.    60    IN     A     100.64.0.2
+```
+
+Supported record types: `A`, `AAAA`, `CNAME`, `MX`, `NS`, `PTR`, `SRV`, `TXT`.
+
+## DNS configuration components
+
+| Component | Description |
+|---|---|
+| **MagicDNS suffix** | The DNS suffix for your tailnet (e.g., `example.ts.net`) |
+| **Resolvers** | Upstream DNS servers Tailscale forwards non-tailnet queries to |
+| **Split DNS routes** | Per-domain resolver overrides |
+| **Search domains** | Domains appended to unqualified names |
+| **Extra records** | Additional DNS records injected by the coordination server |

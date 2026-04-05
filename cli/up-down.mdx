@@ -1,0 +1,199 @@
+---
+title: "tailscale up / down / set"
+description: "Connect to Tailscale, disconnect, and change preferences with tailscale up, tailscale down, and tailscale set"
+---
+
+## tailscale up
+
+Connect this machine to your Tailscale network, triggering authentication if necessary.
+
+```bash
+tailscale up [flags]
+```
+
+With no flags, `tailscale up` brings the network online without changing any settings — the opposite of `tailscale down`.
+
+When flags are specified, they must represent the **complete** set of desired settings. An error is returned if any setting would be changed by an unspecified flag's default value, unless `--reset` is also used.
+
+<Note>
+The flags `--auth-key`, `--force-reauth`, and `--qr` are not considered persistent settings, so they do not need to be re-specified when modifying other settings.
+</Note>
+
+<Note>
+As of 2024, `tailscale up` flags are frozen. New preference flags are added to `tailscale set` instead.
+</Note>
+
+### Authentication flags
+
+<ParamField path="--auth-key" type="string">
+  Node authorization key. If the value begins with `file:`, it is treated as a path to a file containing the key. Also accepts OAuth client secrets and AWS Parameter Store ARNs.
+</ParamField>
+
+<ParamField path="--login-server" type="string" default="https://controlplane.tailscale.com">
+  Base URL of the control server.
+</ParamField>
+
+<ParamField path="--force-reauth" type="boolean" default="false">
+  Force reauthentication. Use with caution when connected over SSH or RDP, as this may drop the connection.
+</ParamField>
+
+<ParamField path="--client-id" type="string">
+  OAuth client ID used to generate auth keys via workload identity federation.
+</ParamField>
+
+<ParamField path="--client-secret" type="string">
+  OAuth client secret used to generate auth keys. If the value begins with `file:`, it is treated as a path to a file containing the secret.
+</ParamField>
+
+<ParamField path="--id-token" type="string">
+  ID token from an identity provider to exchange for an auth key via workload identity federation. Accepts a `file:` prefix.
+</ParamField>
+
+<ParamField path="--audience" type="string">
+  Audience used when requesting an ID token from an identity provider for auth keys via workload identity federation.
+</ParamField>
+
+### Network flags
+
+<ParamField path="--accept-routes" type="boolean" default="false (true on some platforms)">
+  Accept routes advertised by other Tailscale nodes (subnet router routes).
+</ParamField>
+
+<ParamField path="--accept-dns" type="boolean" default="true">
+  Accept DNS configuration from the admin panel (MagicDNS and custom resolvers).
+</ParamField>
+
+<ParamField path="--advertise-routes" type="string">
+  Comma-separated list of subnet routes to advertise to other nodes, e.g. `10.0.0.0/8,192.168.0.0/24`. Set to an empty string to stop advertising routes.
+</ParamField>
+
+<ParamField path="--advertise-exit-node" type="boolean" default="false">
+  Offer to be an exit node for internet traffic for the tailnet.
+</ParamField>
+
+<ParamField path="--advertise-connector" type="boolean" default="false">
+  Advertise this node as an app connector.
+</ParamField>
+
+<ParamField path="--advertise-tags" type="string">
+  Comma-separated ACL tags to request. Each must start with `tag:`, e.g. `tag:eng,tag:montreal`.
+</ParamField>
+
+<ParamField path="--exit-node" type="string">
+  Tailscale exit node to route internet traffic through. Accepts an IP address, base hostname, or `auto:any`. Set to empty string to stop using an exit node.
+</ParamField>
+
+<ParamField path="--exit-node-allow-lan-access" type="boolean" default="false">
+  Allow direct access to the local network when routing traffic through an exit node.
+</ParamField>
+
+<ParamField path="--shields-up" type="boolean" default="false">
+  Block all incoming connections from other Tailscale nodes.
+</ParamField>
+
+### Identity flags
+
+<ParamField path="--hostname" type="string">
+  Hostname to use instead of the one provided by the operating system.
+</ParamField>
+
+<ParamField path="--operator" type="string">
+  Unix username to allow to operate tailscaled without sudo. Only available on platforms that use Unix peer credentials (Linux, macOS, BSD).
+</ParamField>
+
+<ParamField path="--ssh" type="boolean" default="false">
+  Run a Tailscale SSH server, permitting access according to the tailnet admin's declared policy.
+</ParamField>
+
+### Behavior flags
+
+<ParamField path="--reset" type="boolean" default="false">
+  Reset all unspecified settings to their default values before applying the provided flags.
+</ParamField>
+
+<ParamField path="--json" type="boolean" default="false">
+  Output authentication status in JSON format. Format is subject to change.
+</ParamField>
+
+<ParamField path="--timeout" type="duration" default="0s">
+  Maximum time to wait for tailscaled to enter a Running state. The default (`0s`) blocks indefinitely.
+</ParamField>
+
+### Linux-only flags
+
+<ParamField path="--snat-subnet-routes" type="boolean" default="true">
+  Source-NAT traffic to local routes advertised with `--advertise-routes`.
+</ParamField>
+
+<ParamField path="--stateful-filtering" type="boolean" default="false">
+  Apply stateful filtering to forwarded packets (subnet routers, exit nodes, etc.).
+</ParamField>
+
+<ParamField path="--netfilter-mode" type="string" default="on">
+  Netfilter mode. One of `on`, `nodivert`, or `off`.
+</ParamField>
+
+### Windows-only flags
+
+<ParamField path="--unattended" type="boolean" default="false">
+  Run in "Unattended Mode" where Tailscale keeps running even after the current GUI user logs out.
+</ParamField>
+
+### Examples
+
+```bash
+# Bring Tailscale online (no setting changes)
+tailscale up
+
+# Authenticate with an auth key
+tailscale up --auth-key tskey-auth-...
+
+# Advertise as a subnet router
+tailscale up --advertise-routes=192.168.1.0/24
+
+# Advertise as an exit node and enable Tailscale SSH
+tailscale up --advertise-exit-node --ssh
+
+# Use an exit node
+tailscale up --exit-node=100.x.y.z
+
+# Reset all settings to defaults, then apply new ones
+tailscale up --reset --hostname=my-server
+```
+
+---
+
+## tailscale down
+
+Disconnect from Tailscale (without logging out).
+
+```bash
+tailscale down
+```
+
+This sets `WantRunning` to false but preserves all preferences and the login session. Run `tailscale up` to reconnect.
+
+---
+
+## tailscale set
+
+Change one or more preferences without requiring all settings to be specified. Unlike `tailscale up`, `tailscale set` only modifies the flags you explicitly provide.
+
+```bash
+tailscale set [flags]
+```
+
+`tailscale set` accepts the same preference flags as `tailscale up`. It is the preferred way to change preferences when already connected.
+
+### Examples
+
+```bash
+# Change hostname only
+tailscale set --hostname=my-new-name
+
+# Enable Tailscale SSH without changing other settings
+tailscale set --ssh
+
+# Stop using exit node
+tailscale set --exit-node=
+```

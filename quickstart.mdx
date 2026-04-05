@@ -1,80 +1,145 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Connect your first two devices with Tailscale in under five minutes"
 ---
 
-## Get started in three steps
+This guide walks you through creating a Tailscale account, installing Tailscale on two devices, and confirming they can communicate. By the end, you will have a working tailnet with two nodes.
 
-Get your documentation site running locally and make your first customization.
+<Info>
+  You need two devices to complete this guide — for example, your laptop and a server, or two laptops. Both devices must be able to reach the internet.
+</Info>
 
-### Step 1: Set up your local environment
+<Steps>
+  <Step title="Create a Tailscale account">
+    Go to [tailscale.com](https://tailscale.com) and click **Get started**.
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    Sign in with your identity provider:
+    - Google
+    - GitHub
+    - Microsoft
+    - Okta
+    - A custom SAML 2.0 or OIDC provider
 
-### Step 2: Deploy your changes
+    Your account becomes the owner of a new tailnet. The tailnet name is derived from your identity provider domain (for example, `yourname.gmail.com` or `yourcompany.com`).
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    <Tip>
+      If your organization already has a Tailscale account, ask your admin to invite you rather than creating a new one. Devices can only belong to one tailnet at a time.
+    </Tip>
+  </Step>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+  <Step title="Install Tailscale on the first device">
+    Install Tailscale on your primary device using the instructions for your platform:
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    <Tabs>
+      <Tab title="Linux">
+        Run the one-line install script:
 
-### Step 3: Go live
+        ```bash
+        curl -fsSL https://tailscale.com/install.sh | sh
+        ```
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+        This script detects your Linux distribution and installs the appropriate package from [pkgs.tailscale.com](https://pkgs.tailscale.com). It also enables and starts the `tailscaled` systemd service.
+      </Tab>
+      <Tab title="macOS">
+        Download the macOS app from [tailscale.com/download](https://tailscale.com/download) or install from the Mac App Store.
 
-## Next steps
+        After installing, open Tailscale from your Applications folder or menu bar. The Tailscale icon appears in the menu bar when running.
+      </Tab>
+      <Tab title="Windows">
+        Download the Windows installer from [tailscale.com/download](https://tailscale.com/download).
 
-Now that you have your docs running, explore these key features:
+        Run the installer and follow the prompts. Tailscale starts automatically and adds an icon to the system tray.
+      </Tab>
+    </Tabs>
+  </Step>
+
+  <Step title="Authenticate the first device">
+    On Linux (or any device with CLI access), run:
+
+    ```bash
+    sudo tailscale up
+    ```
+
+    Tailscale prints an authentication URL:
+
+    ```text
+    To authenticate, visit:
+
+            https://login.tailscale.com/a/xxxxxxxxxxxxxx
+    ```
+
+    Open that URL in a browser on any device and sign in with the same identity provider you used to create your account. The terminal will confirm once authentication is complete.
+
+    On macOS and Windows, the GUI app opens the authentication URL automatically in your default browser.
+
+    <Note>
+      The `tailscale up` command connects the device to your tailnet. With no flags, it brings the network online without changing any stored settings. Run `tailscale up --help` to see available options.
+    </Note>
+  </Step>
+
+  <Step title="Install Tailscale on the second device">
+    Repeat the installation and authentication steps on your second device. Use the same identity provider account so the second device joins the same tailnet.
+
+    After authenticating, both devices appear in your [Tailscale admin console](https://login.tailscale.com/admin/machines).
+  </Step>
+
+  <Step title="Verify connectivity">
+    On the first device, check the status of your tailnet:
+
+    ```bash
+    tailscale status
+    ```
+
+    Example output:
+
+    ```text
+    100.64.0.1   laptop               yourname@  linux   -
+    100.64.0.2   server               yourname@  linux   idle, tx 1.2kB rx 800B
+    ```
+
+    Each connected node is listed with its Tailscale IP, hostname, and connection state. A `-` in the last column means the device is your current machine.
+
+    Now ping the second device using its Tailscale IP address:
+
+    ```bash
+    tailscale ping 100.64.0.2
+    ```
+
+    Or, if MagicDNS is enabled, use its hostname:
+
+    ```bash
+    tailscale ping server
+    ```
+
+    Example output showing a direct connection:
+
+    ```text
+    pong from server (100.64.0.2) via 203.0.113.45:41641 in 4ms
+    ```
+
+    The `via` address is the direct WireGuard endpoint. If you see `via DERP` instead, the devices are communicating through a relay — this is normal when a direct path cannot be established through NAT.
+
+    <Tip>
+      `tailscale ping` is a Tailscale-level ping that tests WireGuard connectivity, not a standard ICMP ping. Use it to diagnose Tailscale-specific connectivity issues.
+    </Tip>
+  </Step>
+</Steps>
+
+## What's next
+
+Your two devices can now communicate securely over your tailnet. Here are some things to explore next:
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="MagicDNS" icon="globe" href="/features/magicdns">
+    Reach devices by name instead of IP address.
+  </Card>
+  <Card title="Tailscale SSH" icon="terminal" href="/features/tailscale-ssh">
+    SSH to any node in your tailnet without managing keys.
+  </Card>
+  <Card title="Exit nodes" icon="arrow-right-from-bracket" href="/features/exit-nodes">
+    Route your internet traffic through a node in your tailnet.
+  </Card>
+  <Card title="Access controls" icon="shield" href="/security/acls">
+    Define which users and devices can reach what.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

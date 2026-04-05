@@ -1,97 +1,78 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Tailscale Documentation"
+description: "The easiest, most secure way to use WireGuard and 2FA. Connect your devices and services in minutes."
 ---
 
-## Setting up
+Tailscale builds a secure, private network between your devices and services using WireGuard — without the complexity of traditional VPN setup. Every connection is encrypted end-to-end, authenticated via your identity provider, and works through firewalls and NAT automatically.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Get your first device connected to a tailnet in under 5 minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Installation" icon="download" href="/installation">
+    Install Tailscale on Linux, macOS, Windows, iOS, Android, and more.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="CLI Reference" icon="terminal" href="/cli/overview">
+    Full reference for the `tailscale` command-line interface.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="tsnet SDK" icon="code" href="/tsnet/overview">
+    Embed Tailscale directly into your Go applications as a library.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Key features
 
-Everything you need to create world-class documentation.
+<CardGroup cols={2}>
+  <Card title="Tailscale SSH" icon="key" href="/features/tailscale-ssh">
+    SSH to any node in your tailnet without managing public keys or opening firewall ports.
+  </Card>
+  <Card title="Serve & Funnel" icon="share" href="/features/serve-and-funnel">
+    Expose local services to your tailnet or the public internet with a single command.
+  </Card>
+  <Card title="Exit Nodes" icon="route" href="/features/exit-nodes">
+    Route your traffic through any tailnet node for privacy and geo-routing.
+  </Card>
+  <Card title="MagicDNS" icon="globe" href="/features/magicdns">
+    Automatic DNS resolution for every device in your tailnet — no manual config.
+  </Card>
+  <Card title="Network Lock" icon="lock" href="/security/network-lock">
+    Cryptographic key authority to prevent unauthorized devices from joining your network.
+  </Card>
+  <Card title="Taildrive" icon="folder" href="/features/taildrive">
+    Share directories peer-to-peer across your tailnet using WebDAV.
+  </Card>
+</CardGroup>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## How it works
 
-## Need inspiration?
+<Steps>
+  <Step title="Create an account">
+    Sign up at [tailscale.com](https://tailscale.com) and connect your identity provider (Google, GitHub, Microsoft, Okta, or any SAML/OIDC provider).
+  </Step>
+  <Step title="Install on your devices">
+    Install the Tailscale client on each device you want to connect. Packages are available for every major OS and architecture.
+  </Step>
+  <Step title="Authenticate and connect">
+    Run `tailscale up` to connect. Each device authenticates through your identity provider — no shared secrets or certificates to manage.
+  </Step>
+  <Step title="Communicate securely">
+    Devices in your tailnet can reach each other directly using WireGuard encryption. MagicDNS gives every node a stable hostname automatically.
+  </Step>
+</Steps>
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+## Deploy anywhere
+
+<CardGroup cols={2}>
+  <Card title="Linux" icon="linux" href="/deployment/linux">
+    Install via package manager or with the one-line install script.
+  </Card>
+  <Card title="Docker" icon="docker" href="/deployment/docker">
+    Run Tailscale as a sidecar or in a dedicated container.
+  </Card>
+  <Card title="Kubernetes" icon="cloud" href="/deployment/kubernetes">
+    Use the Tailscale Kubernetes Operator to expose services and proxy traffic.
+  </Card>
+  <Card title="Configuration" icon="gear" href="/deployment/configuration">
+    Manage node settings with `tailscale set` and the config file format.
+  </Card>
+</CardGroup>

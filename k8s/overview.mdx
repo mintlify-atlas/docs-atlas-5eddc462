@@ -1,0 +1,108 @@
+---
+title: 'Kubernetes Operator overview'
+description: 'The Tailscale Kubernetes Operator manages Tailscale nodes inside a Kubernetes cluster, enabling you to expose cluster services to your tailnet and connect your cluster to your tailnet as a subnet router.'
+keywords: ['kubernetes', 'operator', 'k8s', 'tailscale', 'ingress', 'proxy', 'connector', 'proxyclass']
+---
+
+The Tailscale Kubernetes Operator is a controller that runs inside your cluster and manages Tailscale resources on your behalf. Once installed, you can use Kubernetes-native primitives — annotations, Services, Ingresses, and custom resources — to connect your cluster workloads to your tailnet.
+
+## Use cases
+
+<CardGroup cols={2}>
+  <Card title="Ingress / proxy" icon="arrow-right-to-bracket">
+    Expose cluster Services and Ingresses to your tailnet without opening firewall ports or configuring cloud load balancers.
+  </Card>
+  <Card title="Egress" icon="arrow-right-from-bracket">
+    Allow cluster workloads to reach tailnet services by hostname, without routing all traffic through a VPN.
+  </Card>
+  <Card title="Subnet router" icon="network">
+    Advertise cluster CIDRs to your tailnet using a `Connector` resource, so tailnet devices can reach any pod or service IP.
+  </Card>
+  <Card title="Exit node" icon="globe">
+    Run a `Connector` configured as an exit node so tailnet devices can route their internet traffic through the cluster.
+  </Card>
+</CardGroup>
+
+## How it works
+
+The operator watches Kubernetes resources and reconciles them with Tailscale's control plane. For each proxy it needs to create, the operator:
+
+1. Creates a `StatefulSet` running a `tailscale/tailscale` container.
+2. Stores node state in a Kubernetes `Secret`.
+3. Authenticates the node to your tailnet using OAuth credentials you provide.
+4. Configures the proxy container to forward traffic to the target Service or Ingress backend.
+
+The operator itself is also a Tailscale node and joins your tailnet, which allows it to communicate with the Tailscale control plane.
+
+## Custom resources
+
+The operator installs the following CRDs in the `tailscale.com/v1alpha1` group:
+
+<AccordionGroup>
+  <Accordion title="Connector">
+    Deploys a Tailscale node configured as a subnet router, exit node, or app connector. Cluster-scoped.
+
+    ```yaml
+    apiVersion: tailscale.com/v1alpha1
+    kind: Connector
+    metadata:
+      name: cluster-subnet-router
+    spec:
+      hostname: cluster-router
+      subnetRouter:
+        advertiseRoutes:
+          - 10.0.0.0/8
+          - 172.16.0.0/12
+    ```
+  </Accordion>
+  <Accordion title="ProxyClass">
+    Defines a set of configuration options — pod annotations, resource limits, security contexts, container images — applied to all proxy StatefulSets that reference it. Cluster-scoped.
+
+    ```yaml
+    apiVersion: tailscale.com/v1alpha1
+    kind: ProxyClass
+    metadata:
+      name: production
+    spec:
+      statefulSet:
+        pod:
+          tailscaleContainer:
+            resources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+    ```
+  </Accordion>
+  <Accordion title="ProxyGroup">
+    Manages a pool of proxy pods for high-availability egress or ingress scenarios. Multiple ExternalName Services can share a single ProxyGroup, reducing the number of Tailscale nodes consumed.
+  </Accordion>
+  <Accordion title="DNSConfig">
+    Deploys a CoreDNS-compatible nameserver inside the cluster that resolves `ts.net` MagicDNS names for operator-managed proxies. Useful when cluster workloads need to reach tailnet services by their MagicDNS hostnames.
+  </Accordion>
+  <Accordion title="Recorder">
+    Deploys a `tsrecorder` instance to the cluster for session recording of SSH connections and `kubectl exec` sessions.
+  </Accordion>
+</AccordionGroup>
+
+## Authentication
+
+The operator authenticates Tailscale nodes using an OAuth client. You provide the OAuth client ID and secret when installing the operator; it uses these to obtain auth keys on demand for each proxy it creates.
+
+<Note>
+  OAuth clients used with the operator must have the `Devices` write scope. The client should also own any tags used by operator-managed nodes (default: `tag:k8s`).
+</Note>
+
+## Namespace
+
+By convention, all operator-managed resources (StatefulSets, Secrets, proxy pods) are created in the `tailscale` namespace. The operator itself also runs in this namespace.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/k8s/installation">
+    Install the operator with Helm and configure OAuth credentials.
+  </Card>
+  <Card title="Proxy and ingress" icon="arrow-right-to-bracket" href="/k8s/proxy-and-ingress">
+    Expose cluster Services and Ingresses to your tailnet.
+  </Card>
+</CardGroup>

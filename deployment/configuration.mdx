@@ -1,0 +1,143 @@
+---
+title: "Configuration"
+description: "Configure Tailscale node settings with tailscale set, auth keys, and ephemeral nodes."
+keywords: ["configuration", "tailscale set", "authkey", "ephemeral", "reset", "prefs", "flags"]
+---
+
+## tailscale set
+
+`tailscale set` changes individual node preferences without triggering a full reconnect. Unlike `tailscale up`, you only need to specify the settings you want to change — unspecified flags are left unchanged.
+
+```bash
+tailscale set [flags]
+```
+
+### Available flags
+
+<AccordionGroup>
+  <Accordion title="Networking">
+
+    | Flag | Default | Description |
+    |---|---|---|
+    | `--accept-routes` | `false` (Linux) | Accept subnet routes advertised by other nodes in the tailnet. |
+    | `--accept-dns` | `true` | Apply DNS configuration pushed from the tailnet admin panel. |
+    | `--exit-node` | _(none)_ | Route internet traffic through an exit node. Accepts a Tailscale IP, base hostname, or `auto:any` to pick automatically. Set to an empty string to disable. |
+    | `--exit-node-allow-lan-access` | `false` | Allow access to the local network even when an exit node is active. |
+    | `--advertise-routes` | _(none)_ | Comma-separated list of CIDR ranges to advertise as subnet routes (e.g. `10.0.0.0/8,192.168.0.0/24`). Set to empty string to stop advertising. |
+    | `--advertise-exit-node` | `false` | Offer this node as an exit node for other tailnet members. |
+    | `--snat-subnet-routes` | `true` | Source NAT traffic to locally advertised subnet routes (Linux only). |
+    | `--stateful-filtering` | `false` | Apply stateful filtering to forwarded packets on subnet routers and exit nodes (Linux only). |
+    | `--netfilter-mode` | `on` | Netfilter integration mode: `on`, `nodivert`, or `off` (Linux only). |
+
+  </Accordion>
+  <Accordion title="Identity and access">
+
+    | Flag | Default | Description |
+    |---|---|---|
+    | `--hostname` | _(OS hostname)_ | Override the hostname this node registers in the tailnet. |
+    | `--operator` | _(none)_ | Unix username allowed to run `tailscale` commands without `sudo`. |
+    | `--shields-up` | `false` | Block all incoming connections from other tailnet nodes. |
+    | `--ssh` | `false` | Enable the Tailscale SSH server, permitting access according to the tailnet ACL policy. |
+    | `--advertise-tags` | _(none)_ | Comma-separated ACL tags to request for this node (e.g. `tag:eng,tag:prod`). Tags must start with `tag:`. |
+
+  </Accordion>
+  <Accordion title="Updates and maintenance">
+
+    | Flag | Default | Description |
+    |---|---|---|
+    | `--update-check` | `true` | Receive notifications about available Tailscale updates. |
+    | `--auto-update` | `false` | Automatically install the latest available Tailscale version. |
+    | `--webclient` | `false` | Expose the Tailscale web management UI on port 5252 over the tailnet. |
+    | `--nickname` | _(none)_ | Short name for the current Tailscale account profile. |
+
+  </Accordion>
+</AccordionGroup>
+
+### Examples
+
+Enable Tailscale SSH and advertise this node as an exit node:
+
+```bash
+sudo tailscale set --ssh --advertise-exit-node
+```
+
+Set an exit node by hostname:
+
+```bash
+tailscale set --exit-node=london-exit
+```
+
+Advertise a subnet route:
+
+```bash
+sudo tailscale set --advertise-routes=192.168.1.0/24
+```
+
+Allow a non-root user to operate Tailscale:
+
+```bash
+sudo tailscale set --operator=$USER
+```
+
+## tailscale up flags
+
+`tailscale up` is used for the initial connection and accepts the same preference flags as `tailscale set`. When you specify flags with `tailscale up`, the combination of all specified flags is treated as the complete desired configuration — any unspecified flag reverts to its default unless you also pass `--reset`.
+
+<Note>
+Prefer `tailscale set` for changing individual settings on a connected node. Tailscale's own codebase documents `tailscale up` flag-based configuration as deprecated in favor of `tailscale set`.
+</Note>
+
+### Reset all settings to defaults
+
+To revert all preferences to their defaults and reconnect:
+
+```bash
+sudo tailscale up --reset
+```
+
+This is useful when you want a clean slate without logging out and back in.
+
+## Automated deployments with auth keys
+
+For non-interactive environments such as CI, scripts, or containers, use an auth key to authenticate nodes without browser interaction.
+
+Auth keys are created in the [Tailscale admin console](https://login.tailscale.com/admin/settings/keys).
+
+Pass the key to `tailscale up`:
+
+```bash
+sudo tailscale up --auth-key=tskey-auth-...
+```
+
+Or set the `TS_AUTHKEY` environment variable, which is read by the container image's `containerboot` entrypoint and is also supported by some integrations:
+
+```bash
+export TS_AUTHKEY=tskey-auth-...
+sudo tailscale up
+```
+
+### Auth key types
+
+| Type | Behavior |
+|---|---|
+| One-time | Authenticates a single node. Invalidated after first use. |
+| Reusable | Can authenticate multiple nodes. |
+| Pre-authorized | Node joins the tailnet without requiring admin approval. |
+| Ephemeral | Node is automatically removed from the tailnet when it disconnects. |
+| Tagged | Node is assigned ACL tags; does not appear under your personal devices. |
+
+## Ephemeral nodes
+
+An ephemeral node auto-removes itself from the tailnet after it disconnects. This is ideal for short-lived workloads such as CI jobs, serverless functions, or containers.
+
+To create an ephemeral node, generate an ephemeral auth key in the admin console and use it when connecting:
+
+```bash
+sudo tailscale up --auth-key=tskey-auth-<ephemeral-key>
+```
+
+When the node disconnects, it is automatically removed from the tailnet device list. No manual cleanup is required.
+
+<Tip>
+Combine ephemeral keys with pre-authorization and ACL tags to provision nodes that join, perform their task, and disappear — all without admin intervention.
+</Tip>

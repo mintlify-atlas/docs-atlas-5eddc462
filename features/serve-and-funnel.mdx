@@ -1,0 +1,183 @@
+---
+title: "Serve and Funnel"
+description: "Expose local services to your tailnet with Tailscale Serve, or publish them publicly on the internet with Tailscale Funnel."
+keywords: ["serve", "funnel", "https", "tls", "local server", "reverse proxy", "public url"]
+---
+
+Tailscale provides two complementary tools for exposing local services:
+
+- **Serve** makes a local port, path, or file visible to other nodes on your tailnet only. Traffic is encrypted and authenticated — no public access.
+- **Funnel** extends Serve to publish your service on the public internet via a Tailscale-managed HTTPS endpoint.
+
+Both tools handle TLS automatically. Tailscale provisions certificates and terminates HTTPS on your behalf.
+
+## Tailscale Serve
+
+Use `tailscale serve` to share a locally running service with nodes on your tailnet.
+
+### Basic usage
+
+The `<target>` argument can be a port number, a partial URL, or a full URL including a path.
+
+```bash
+# Serve localhost:3000 to your tailnet (foreground)
+tailscale serve 3000
+
+# Serve in the background as a persistent daemon
+tailscale serve --bg 3000
+
+# Serve an HTTPS backend with a self-signed certificate
+tailscale serve https+insecure://localhost:8443
+
+# Serve a Unix domain socket (Linux, macOS, BSD)
+tailscale serve unix:/var/run/myservice.sock
+```
+
+### Path-based routing
+
+Use `--set-path` to mount your service at a specific URL path rather than the root:
+
+```bash
+tailscale serve --set-path /api 8080
+```
+
+After running this command, your service is reachable at `https://<your-node>.ts.net/api` from other tailnet nodes.
+
+### Serve on a specific port
+
+By default, Serve listens on HTTPS (port 443). You can choose a different port:
+
+```bash
+# Serve on HTTPS port 8443
+tailscale serve --https 8443 3000
+
+# Serve plain HTTP on port 8080 (tailnet only)
+tailscale serve --http 8080 3000
+```
+
+### TCP and TLS-terminated TCP forwarding
+
+For non-HTTP protocols, use raw TCP forwarding:
+
+```bash
+# Forward raw TCP on port 2222
+tailscale serve --tcp 2222 localhost:22
+
+# Forward TLS-terminated TCP (Tailscale decrypts TLS, forwards plaintext)
+tailscale serve --tls-terminated-tcp 5432 localhost:5432
+```
+
+### Serve status
+
+Check what is currently being served:
+
+```bash
+tailscale serve status
+
+# Output as JSON
+tailscale serve status --json
+```
+
+### Reset serve configuration
+
+```bash
+tailscale serve reset
+```
+
+## Tailscale Funnel
+
+`tailscale funnel` works like `tailscale serve` but makes your service accessible from the public internet — to anyone, not just tailnet members.
+
+<Warning>
+Funnel exposes your service publicly. Ensure your service is hardened appropriately before enabling Funnel. Anyone on the internet can reach the published endpoint.
+</Warning>
+
+### Prerequisites
+
+Funnel must be enabled for your tailnet. If it is not yet enabled, the CLI will prompt you through an interactive enablement flow when you first run `tailscale funnel`.
+
+### Basic usage
+
+```bash
+# Expose localhost:3000 publicly on HTTPS (port 443)
+tailscale funnel 3000
+
+# Run in the background
+tailscale funnel --bg 3000
+
+# Expose on a specific HTTPS port
+tailscale funnel --https 8443 3000
+
+# Forward raw TCP publicly
+tailscale funnel --tcp 2222 localhost:22
+```
+
+Your service becomes accessible at `https://<your-node>.ts.net` (or the specified port).
+
+### Funnel status
+
+```bash
+tailscale funnel status
+```
+
+### Reset funnel configuration
+
+```bash
+tailscale funnel reset
+```
+
+## Foreground vs background mode
+
+By default, `tailscale serve` and `tailscale funnel` run in the **foreground** and stop when you press `Ctrl+C` or the terminal session ends.
+
+Use `--bg` to run as a persistent background process that survives terminal disconnection:
+
+```bash
+tailscale serve --bg 3000
+tailscale funnel --bg 3000
+```
+
+<Tip>
+Background mode is recommended for development environments and CI systems where you want the serve configuration to persist across sessions.
+</Tip>
+
+## Supported target formats
+
+<AccordionGroup>
+  <Accordion title="Port number">
+    ```bash
+    tailscale serve 3000
+    # Equivalent to http://localhost:3000
+    ```
+  </Accordion>
+  <Accordion title="Partial URL">
+    ```bash
+    tailscale serve localhost:3000
+    tailscale serve 127.0.0.1:8080
+    ```
+  </Accordion>
+  <Accordion title="Full URL with path">
+    ```bash
+    tailscale serve http://localhost:3000/foo
+    ```
+  </Accordion>
+  <Accordion title="HTTPS backend (self-signed OK)">
+    ```bash
+    tailscale serve https+insecure://localhost:8443
+    ```
+  </Accordion>
+  <Accordion title="Unix domain socket">
+    ```bash
+    tailscale serve unix:/tmp/myservice.sock
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Key differences: Serve vs Funnel
+
+| | Serve | Funnel |
+|---|---|---|
+| Audience | Tailnet members only | Anyone on the internet |
+| Authentication | Tailscale identity | None (public) |
+| TLS | Automatic | Automatic |
+| Use case | Internal tooling, dev collaboration | Webhooks, demos, public APIs |

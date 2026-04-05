@@ -1,0 +1,139 @@
+---
+title: "Docker"
+description: "Run Tailscale in a Docker container, as a sidecar, or as a subnet router."
+keywords: ["docker", "container", "sidecar", "compose", "subnet router", "TS_AUTHKEY"]
+---
+
+## Official image
+
+The official Tailscale container image is published at:
+
+```
+ghcr.io/tailscale/tailscale:latest
+```
+
+The image includes three binaries: `tailscale`, `tailscaled`, and `containerboot`. The entrypoint is `containerboot`, which reads environment variables and starts `tailscaled` automatically.
+
+## Environment variables
+
+Configure the container's behavior using environment variables passed at runtime.
+
+| Variable | Description |
+|---|---|
+| `TS_AUTHKEY` | Auth key used to authenticate the node automatically. Supports reusable, ephemeral, and pre-authorized keys. |
+| `TS_HOSTNAME` | Hostname to register in the tailnet. Defaults to the container name. |
+| `TS_STATE_DIR` | Directory where `tailscaled` stores its state. Set to a volume path to persist state across restarts. |
+| `TS_EXTRA_ARGS` | Additional arguments appended to `tailscale up`. |
+| `TS_ROUTES` | Comma-separated subnet routes to advertise (e.g. `10.0.0.0/8,192.168.1.0/24`). |
+| `TS_ACCEPT_DNS` | Set to `true` to accept DNS configuration from the tailnet admin panel. |
+| `TS_KUBE_SECRET` | Kubernetes Secret name used to persist state when running in Kubernetes. |
+| `TS_USERSPACE` | Set to `true` to use userspace networking instead of a TUN device. |
+
+## Running a standalone container
+
+To run Tailscale as a standalone container with persistent state:
+
+```bash
+docker run -d \
+  --name tailscale \
+  --cap-add NET_ADMIN \
+  --cap-add NET_RAW \
+  -v /dev/net/tun:/dev/net/tun \
+  -v tailscale-state:/var/lib/tailscale \
+  -e TS_AUTHKEY=tskey-auth-... \
+  -e TS_HOSTNAME=my-container \
+  -e TS_STATE_DIR=/var/lib/tailscale \
+  ghcr.io/tailscale/tailscale:latest
+```
+
+## Persistent state with volumes
+
+Without a persistent volume, the node generates a new identity on every restart and must reauthenticate. Mount a volume at `TS_STATE_DIR` to preserve state:
+
+```bash
+docker volume create tailscale-state
+
+docker run -d \
+  --name tailscale \
+  --cap-add NET_ADMIN \
+  --cap-add NET_RAW \
+  -v /dev/net/tun:/dev/net/tun \
+  -v tailscale-state:/var/lib/tailscale \
+  -e TS_STATE_DIR=/var/lib/tailscale \
+  -e TS_AUTHKEY=tskey-auth-... \
+  ghcr.io/tailscale/tailscale:latest
+```
+
+## Sidecar pattern
+
+Run Tailscale as a sidecar alongside your application so that the application is reachable over your tailnet without exposing it to the public internet.
+
+```yaml
+# docker-compose.yaml
+services:
+  tailscale:
+    image: ghcr.io/tailscale/tailscale:latest
+    container_name: tailscale
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+    environment:
+      TS_AUTHKEY: tskey-auth-...
+      TS_HOSTNAME: my-app
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_ACCEPT_DNS: "true"
+    restart: unless-stopped
+
+  app:
+    image: nginx:alpine
+    # Share the tailscale network stack so the app is reachable
+    # at the Tailscale IP assigned to the tailscale container.
+    network_mode: "service:tailscale"
+    depends_on:
+      - tailscale
+
+volumes:
+  tailscale-state:
+```
+
+With `network_mode: "service:tailscale"`, the `app` container shares the network namespace of the `tailscale` container. Requests arriving at the Tailscale IP are forwarded directly to the application.
+
+## Subnet router
+
+To advertise subnet routes so that other tailnet nodes can reach your Docker host's local network, set `TS_ROUTES`:
+
+```yaml
+# docker-compose.yaml
+services:
+  tailscale:
+    image: ghcr.io/tailscale/tailscale:latest
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+    environment:
+      TS_AUTHKEY: tskey-auth-...
+      TS_HOSTNAME: subnet-router
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_ROUTES: "192.168.1.0/24"
+    network_mode: host
+    restart: unless-stopped
+
+volumes:
+  tailscale-state:
+```
+
+<Note>
+Subnet routes must be approved in the Tailscale admin console before they are active, unless your tailnet has auto-approval configured via ACL tags.
+</Note>
+
+<Warning>
+The `--network=host` flag is required for subnet routing so that the container can reach the local network interfaces it is advertising.
+</Warning>

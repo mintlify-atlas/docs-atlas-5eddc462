@@ -1,0 +1,210 @@
+---
+title: 'Proxy and ingress'
+description: 'Expose Kubernetes Services and Ingresses to your Tailscale tailnet using the Tailscale Kubernetes Operator.'
+keywords: ['kubernetes', 'proxy', 'ingress', 'loadbalancer', 'tailscale', 'proxyclass', 'operator']
+---
+
+The Tailscale Kubernetes Operator can expose cluster workloads to your tailnet in two ways:
+
+- **L3 proxy via a Service** — the operator creates a Tailscale node that forwards TCP traffic at the network layer to a Kubernetes Service's cluster IP.
+- **L7 ingress via an Ingress** — the operator uses `tailscale serve` to terminate TLS and proxy HTTP traffic to backend Services, respecting Ingress path rules.
+
+## Exposing a Service (L3 proxy)
+
+To expose a Service to your tailnet, set its type to `LoadBalancer` and its `loadBalancerClass` to `tailscale`:
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-app
+  namespace: default
+spec:
+  type: LoadBalancer
+  loadBalancerClass: tailscale
+  selector:
+    app: my-app
+  ports:
+    - port: 80
+      targetPort: 8080
+```
+
+Alternatively, annotate an existing Service to expose it without changing its type:
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-app
+  namespace: default
+  annotations:
+    tailscale.com/expose: "true"
+spec:
+  selector:
+    app: my-app
+  ports:
+    - port: 80
+      targetPort: 8080
+```
+
+When the operator detects either configuration, it:
+
+1. Creates a `StatefulSet` in the `tailscale` namespace running a Tailscale proxy container.
+2. Authenticates the proxy node to your tailnet.
+3. Configures the proxy to DNAT incoming tailnet traffic to the Service's cluster IP using `iptables` or `nftables`.
+
+The proxy node appears in your tailnet with a MagicDNS name derived from the Service name and namespace (for example, `my-app.default`). Devices on your tailnet can reach the Service at that hostname.
+
+<Note>
+  The proxy container runs with elevated privileges (`privileged: true`) to configure the host network stack. You can reduce this to `cap_NET_ADMIN` by installing a device plugin — see the [ProxyClass documentation](#proxyclass) for details.
+</Note>
+
+## Exposing a workload via Ingress (L7)
+
+To expose a workload over HTTPS with path-based routing, create a Kubernetes `Ingress` with the `tailscale` ingress class:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: my-app
+  namespace: default
+spec:
+  ingressClassName: tailscale
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: my-app
+                port:
+                  number: 80
+  tls:
+    - hosts:
+        - my-app
+```
+
+The operator creates a proxy pod that uses `tailscale serve` to:
+
+- Terminate TLS using a certificate issued from Let's Encrypt for the node's `ts.net` domain.
+- Forward HTTPS requests to the backend Service according to the Ingress path rules.
+
+The workload is then reachable from your tailnet at `https://my-app.<tailnet>.ts.net`.
+
+<Tip>
+  To make the Ingress hostname resolvable from within the cluster (for example, for callback URLs), deploy a `DNSConfig` resource and annotate the Ingress with `tailscale.com/experimental-forward-cluster-traffic-via-ingress: "true"`.
+</Tip>
+
+## Accessing exposed services
+
+Once the operator has created the proxy, devices on your tailnet can reach the Service or Ingress by the proxy node's MagicDNS name. No additional firewall rules or port forwarding is needed.
+
+```bash
+# From any device on your tailnet
+curl http://my-app.default
+curl https://my-app.<tailnet>.ts.net
+```
+
+## ProxyClass
+
+`ProxyClass` is a cluster-scoped custom resource that lets you customize the proxy StatefulSets the operator creates. Use it to set resource limits, configure the container image, add pod annotations, or adjust security contexts.
+
+```yaml
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyClass
+metadata:
+  name: production
+spec:
+  statefulSet:
+    pod:
+      tailscaleContainer:
+        image: ghcr.io/tailscale/tailscale:latest
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+  metrics:
+    enable: true
+```
+
+To apply a `ProxyClass` to a Service or Ingress proxy, add the `tailscale.com/proxy-class` label:
+
+```yaml
+metadata:
+  labels:
+    tailscale.com/proxy-class: production
+```
+
+To apply it to a `Connector`, set the `spec.proxyClass` field:
+
+```yaml
+spec:
+  proxyClass: production
+```
+
+### ProxyClass spec fields
+
+| Field | Description |
+| ----- | ----------- |
+| `spec.statefulSet` | Configuration for the proxy `StatefulSet`, including pod template, labels, and annotations. |
+| `spec.statefulSet.pod.tailscaleContainer` | Settings for the Tailscale proxy container: image, resources, environment variables, security context. |
+| `spec.metrics.enable` | Enables Prometheus metrics on the proxy pods. |
+| `spec.tailscale.acceptRoutes` | Whether proxy nodes accept routes advertised by other tailnet devices. |
+| `spec.useLetsEncryptStagingEnvironment` | Use Let's Encrypt staging CA for TLS certificates (Ingress only). |
+
+## High availability with ProxyGroup
+
+For production workloads that need redundancy, use a `ProxyGroup` resource to run multiple proxy replicas behind a single tailnet hostname. Both ingress and egress scenarios are supported.
+
+```yaml
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyGroup
+metadata:
+  name: ingress-proxies
+spec:
+  type: ingress
+  replicas: 2
+  proxyClass: production
+```
+
+Reference the ProxyGroup from an Ingress:
+
+```yaml
+metadata:
+  annotations:
+    tailscale.com/proxy-group: ingress-proxies
+```
+
+<Note>
+  When using a ProxyGroup for Ingress, the `-0` pod is always responsible for issuing the Let's Encrypt certificate. The certificate is then shared with all other replicas via a Kubernetes Secret.
+</Note>
+
+## Customizing the proxy hostname
+
+By default, the proxy node's MagicDNS hostname is derived from the Service or Ingress name and namespace. You can override this with the `tailscale.com/hostname` annotation:
+
+```yaml
+metadata:
+  annotations:
+    tailscale.com/hostname: my-custom-hostname
+```
+
+## ACL tags
+
+Proxy nodes are tagged with `tag:k8s` by default. You can change the tags applied to new proxy nodes via the operator Helm chart:
+
+```bash
+helm upgrade tailscale-operator tailscale/tailscale-operator \
+  --namespace=tailscale \
+  --reuse-values \
+  --set proxyConfig.defaultTags="{tag:k8s-prod,tag:k8s}"
+```
+
+<Warning>
+  The operator must be an owner of any tags you use. Configure tag ownership in your tailnet's ACL policy file before changing the default tags.
+</Warning>
